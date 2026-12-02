@@ -43637,7 +43637,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const aLocal = isLocalCallLogEntry(a2);
     const bLocal = isLocalCallLogEntry(b2);
     const identity = aLocal === bLocal ? a2 : aLocal ? b2 : a2;
-    const display = (a2.callLog?.durationMs || 0) >= (b2.callLog?.durationMs || 0) ? a2 : b2;
+    const aHasOutcome = !!a2.callLog?.outcome;
+    const bHasOutcome = !!b2.callLog?.outcome;
+    const display = aHasOutcome === bHasOutcome ? (a2.callLog?.durationMs || 0) >= (b2.callLog?.durationMs || 0) ? a2 : b2 : aHasOutcome ? a2 : b2;
     if (identity === display) return identity;
     return {
       ...display,
@@ -45046,6 +45048,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   });
   const { addMessageToHeap, removeMessageFromHeapById, clearHeap } = roomHeapSlice.actions;
   const roomHeapSlice$1 = roomHeapSlice.reducer;
+  const CALL_NO_ANSWER_MESSAGE = "No answer";
   const MAX_CALL_NAME_LENGTH = 80;
   const HEX24 = "[0-9a-fA-F]{24}";
   const USER_ID = `${HEX24}_${HEX24}(?:@[A-Za-z0-9.]+)?`;
@@ -45073,6 +45076,89 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const local = text2.split("/")[0];
     return /^[A-Za-z0-9_-]{1,128}(?:@[A-Za-z0-9.-]+)?$/.test(local) ? local : null;
   };
+  const CALL_RING_TIMEOUT_MS = 6e4;
+  const CALL_ANSWER_BUFFER_MS = 5e3;
+  const pick = (data, keys2) => {
+    for (const k2 of keys2) {
+      const v2 = data?.[k2];
+      if (v2 !== void 0 && v2 !== null && String(v2).trim() !== "") {
+        return String(v2).trim();
+      }
+    }
+    return "";
+  };
+  const isCallPush = (data) => {
+    if (!data) return false;
+    const marker = pick(data, [
+      "type",
+      "pushType",
+      "category",
+      "messageType",
+      "event"
+    ]).toLowerCase();
+    if (marker === "call" || marker === "incoming-call" || marker === "call-token" || marker === "call-invite") {
+      return true;
+    }
+    const callId = pick(data, ["callId", "callid", "callID"]);
+    const hasCallField = !!pick(data, ["callToken", "livekitToken"]) || !!pick(data, ["callKind"]) || pick(data, ["kind"]).toLowerCase() === "audio" || pick(data, ["kind"]).toLowerCase() === "video";
+    return !!callId && hasCallField;
+  };
+  const parseCallPush = (data) => {
+    const d2 = data || {};
+    const roomRef = pick(d2, ["callRoom", "room", "roomJid", "jid", "chatId"]) || null;
+    const roomBareName = roomRef ? roomRef.split("@")[0] || roomRef : null;
+    const kindRaw = pick(d2, ["callKind", "kind"]).toLowerCase();
+    const isGroup = ["true", "1"].includes(pick(d2, ["group", "isGroup"]).toLowerCase());
+    return {
+      callId: pick(d2, ["callId", "callid", "callID"]) || null,
+      token: pick(d2, ["callToken", "livekitToken", "token"]) || null,
+      mode: !isGroup && pick(d2, ["mode"]).toLowerCase() === "p2p" ? "p2p" : "livekit",
+      // The server defaults a push without `kind` to audio, so the client does
+      // too; anything but an explicit "video" is an audio call.
+      kind: kindRaw === "video" ? "video" : "audio",
+      roomBareName,
+      roomRef,
+      callerName: pick(d2, ["callerName", "callerDisplayName", "senderName", "title"]) || null,
+      callerXmppUsername: pick(d2, ["callerXmppUsername", "callerUsername", "senderJid"]).split("@")[0] || null,
+      isGroup
+    };
+  };
+  const decodeJwtPayload$1 = (token2) => {
+    if (!token2 || typeof token2 !== "string") return null;
+    const parts = token2.split(".");
+    if (parts.length < 2) return null;
+    try {
+      const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      const padded = b64 + "=".repeat((4 - b64.length % 4) % 4);
+      const decoded = typeof atob === "function" ? atob(padded) : Buffer.from(padded, "base64").toString("binary");
+      const parsed = JSON.parse(decoded);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  const jwtExpiresAtMs = (token2) => {
+    const exp = Number(decodeJwtPayload$1(token2)?.exp);
+    return Number.isFinite(exp) && exp > 0 ? exp * 1e3 : null;
+  };
+  const readEpochMs = (value) => {
+    const ms = Number(value);
+    return Number.isFinite(ms) && ms > 0 ? ms : Infinity;
+  };
+  const getCallPushFreshness = (data, now = Date.now()) => {
+    const expiresAt = Math.min(
+      readEpochMs(data?.expiresAt),
+      jwtExpiresAtMs(parseCallPush(data).token) ?? Infinity
+    );
+    const answerUntil = Math.min(
+      readEpochMs(data?.answerUntil),
+      expiresAt - CALL_ANSWER_BUFFER_MS
+    );
+    return {
+      fresh: now < answerUntil,
+      answerUntil: Number.isFinite(answerUntil) ? answerUntil : null
+    };
+  };
   const initialState$3 = {
     phase: "idle",
     direction: null,
@@ -45087,6 +45173,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     e2eeKeyCallId: null,
     error: null,
     startedAt: null,
+    ringExpiresAt: null,
+    answerUntil: null,
     connectedAt: null,
     mode: "livekit",
     isGroup: false,
@@ -45123,6 +45211,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         state2.e2eeKeyCallId = null;
         state2.error = null;
         state2.startedAt = Date.now();
+        state2.ringExpiresAt = null;
+        state2.answerUntil = null;
         state2.connectedAt = null;
         state2.mode = "livekit";
         state2.isGroup = action.payload.isGroup === true;
@@ -45137,6 +45227,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       setOutgoingCallRoute(state2, action) {
         if (state2.direction !== "outgoing") return;
         if (action.payload.startedAt !== state2.startedAt) return;
+        if (state2.phase !== "error" && action.payload.ringExpiresAt) {
+          state2.ringExpiresAt = action.payload.ringExpiresAt;
+        }
         if (state2.phase !== "requesting") {
           if (state2.phase !== "connecting" || action.payload.mode !== "livekit") {
             return;
@@ -45151,7 +45244,19 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         state2.iceServers = action.payload.mode === "p2p" ? action.payload.iceServers || [] : null;
       },
       setIncomingCallToken(state2, action) {
-        if (shouldIgnoreIncomingToken(state2, action.payload)) return;
+        const now = Date.now();
+        const tokenExpiresAt = jwtExpiresAtMs(action.payload.token);
+        const answerUntil = Math.min(
+          action.payload.answerUntil ?? now + CALL_RING_TIMEOUT_MS - CALL_ANSWER_BUFFER_MS,
+          tokenExpiresAt === null ? Infinity : tokenExpiresAt - CALL_ANSWER_BUFFER_MS
+        );
+        if (shouldIgnoreIncomingToken(state2, action.payload)) {
+          if (state2.phase === "ringing-incoming" && state2.callId && state2.callId === action.payload.callId) {
+            state2.answerUntil = Math.min(state2.answerUntil ?? Infinity, answerUntil);
+          }
+          return;
+        }
+        if (answerUntil <= now) return;
         state2.phase = "ringing-incoming";
         state2.direction = "incoming";
         state2.kind = action.payload.kind || "video";
@@ -45162,7 +45267,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         state2.peerXmppUsername = action.payload.peerXmppUsername || null;
         state2.token = action.payload.token;
         state2.error = null;
-        state2.startedAt = Date.now();
+        state2.startedAt = now;
+        state2.ringExpiresAt = null;
+        state2.answerUntil = answerUntil;
         state2.connectedAt = null;
         state2.mode = action.payload.mode || "livekit";
         state2.isGroup = action.payload.isGroup === true;
@@ -45179,6 +45286,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         state2.roomJid = action.payload.roomJid;
         state2.token = action.payload.token;
         if (action.payload.callId) state2.callId = action.payload.callId;
+        if (action.payload.ringExpiresAt) state2.ringExpiresAt = action.payload.ringExpiresAt;
         if (action.payload.livekitUrl) state2.livekitUrl = action.payload.livekitUrl;
         state2.error = null;
         state2.startedAt = state2.startedAt || Date.now();
@@ -45186,6 +45294,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       acceptIncomingCall(state2) {
         if (state2.direction !== "incoming") return;
         if (state2.phase !== "ringing-incoming") return;
+        if (state2.answerUntil !== null && Date.now() >= state2.answerUntil) return;
         state2.phase = "connecting";
         state2.error = null;
         state2.startedAt = state2.startedAt || Date.now();
@@ -49169,7 +49278,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   const ANONYMOUS_PERSIST_SECRET_KEY = sha256Exports.sha256(
     [KEY_NAMESPACE, "anonymous", appToken$1].join("|")
   );
-  const decodeJwtPayload$1 = (token2) => {
+  const decodeJwtPayload = (token2) => {
     if (!token2 || typeof token2 !== "string") return null;
     const raw = token2.trim().replace(/^JWT\s+/i, "");
     const parts = raw.split(".");
@@ -49185,7 +49294,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     }
   };
   const readStableIdentity = (user) => {
-    const payload = decodeJwtPayload$1(user?.token);
+    const payload = decodeJwtPayload(user?.token);
     const claims = payload?.data && typeof payload.data === "object" ? payload.data : payload;
     const userId = String(
       claims?.userId ?? claims?._id ?? user?._id ?? ""
@@ -56874,6 +56983,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Incoming call",
     "call.noAnswer": "No answer",
     "call.missed": "Missed call",
+    "call.declined": "Declined",
     "call.durationSec": "{n} sec",
     "call.durationMin": "{n} min",
     "call.durationMinSec": "{m} min {s} sec",
@@ -56968,6 +57078,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "No internet connection",
     "translation.translating": "Translating\u2026",
     "translation.failed": "Could not translate",
+    "translation.machineNotice": "Machine translation \xB7 may contain errors",
     "translation.enableToggleLabel": "Translate my messages",
     "translation.enableToggleDisclaimer": "If translations were not enabled, only new messages sent from now on will be translated.",
     "translation.modeLabel": "Translation display",
@@ -57352,6 +57463,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Appel entrant",
     "call.noAnswer": "Pas de r\xE9ponse",
     "call.missed": "Appel manqu\xE9",
+    "call.declined": "Refus\xE9",
     "call.durationSec": "{n} s",
     "call.durationMin": "{n} min",
     "call.durationMinSec": "{m} min {s} s",
@@ -57446,6 +57558,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "Pas de connexion internet",
     "translation.translating": "Traduction\u2026",
     "translation.failed": "Traduction impossible",
+    "translation.machineNotice": "Traduction automatique \xB7 peut contenir des erreurs",
     "translation.enableToggleLabel": "Traduire mes messages",
     "translation.enableToggleDisclaimer": "Si les traductions n'\xE9taient pas activ\xE9es, seuls les nouveaux messages envoy\xE9s \xE0 partir de maintenant seront traduits.",
     "translation.modeLabel": "Affichage des traductions",
@@ -57830,6 +57943,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Llamada entrante",
     "call.noAnswer": "Sin respuesta",
     "call.missed": "Llamada perdida",
+    "call.declined": "Rechazada",
     "call.durationSec": "{n} s",
     "call.durationMin": "{n} min",
     "call.durationMinSec": "{m} min {s} s",
@@ -57924,6 +58038,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "Sin conexi\xF3n a internet",
     "translation.translating": "Traduciendo\u2026",
     "translation.failed": "No se pudo traducir",
+    "translation.machineNotice": "Traducci\xF3n autom\xE1tica \xB7 puede contener errores",
     "translation.enableToggleLabel": "Traducir mis mensajes",
     "translation.enableToggleDisclaimer": "Si las traducciones no estaban activadas, solo se traducir\xE1n los mensajes nuevos enviados a partir de ahora.",
     "translation.modeLabel": "Visualizaci\xF3n de traducciones",
@@ -58308,6 +58423,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Chamada recebida",
     "call.noAnswer": "Sem resposta",
     "call.missed": "Chamada perdida",
+    "call.declined": "Recusada",
     "call.durationSec": "{n} s",
     "call.durationMin": "{n} min",
     "call.durationMinSec": "{m} min {s} s",
@@ -58402,6 +58518,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "Sem liga\xE7\xE3o \xE0 internet",
     "translation.translating": "A traduzir\u2026",
     "translation.failed": "N\xE3o foi poss\xEDvel traduzir",
+    "translation.machineNotice": "Tradu\xE7\xE3o autom\xE1tica \xB7 pode conter erros",
     "translation.enableToggleLabel": "Traduzir minhas mensagens",
     "translation.enableToggleDisclaimer": "Se as tradu\xE7\xF5es n\xE3o estavam ativadas, apenas as novas mensagens enviadas a partir de agora ser\xE3o traduzidas.",
     "translation.modeLabel": "Exibi\xE7\xE3o de tradu\xE7\xF5es",
@@ -58786,6 +58903,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Ap\xE8l antran",
     "call.noAnswer": "Pa gen repons",
     "call.missed": "Ap\xE8l ou rate",
+    "call.declined": "Refize",
     "call.durationSec": "{n} segond",
     "call.durationMin": "{n} minit",
     "call.durationMinSec": "{m} minit {s} segond",
@@ -58880,6 +58998,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "Pa gen koneksyon ent\xE8n\xE8t",
     "translation.translating": "Ap tradui\u2026",
     "translation.failed": "Pa t kapab tradui",
+    "translation.machineNotice": "Tradiksyon otomatik \xB7 ka gen er\xE8",
     "translation.enableToggleLabel": "Tradui mesaj mwen yo",
     "translation.enableToggleDisclaimer": "Si tradiksyon yo pa t aktive, se s\xE8lman nouvo mesaj ou voye apati kounye a ki pral tradui.",
     "translation.modeLabel": "Afichaj tradiksyon",
@@ -59264,6 +59383,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "\u6765\u7535",
     "call.noAnswer": "\u65E0\u4EBA\u63A5\u542C",
     "call.missed": "\u672A\u63A5\u6765\u7535",
+    "call.declined": "\u5DF2\u62D2\u63A5",
     "call.durationSec": "{n} \u79D2",
     "call.durationMin": "{n} \u5206\u949F",
     "call.durationMinSec": "{m} \u5206 {s} \u79D2",
@@ -59358,6 +59478,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "\u65E0\u7F51\u7EDC\u8FDE\u63A5",
     "translation.translating": "\u7FFB\u8BD1\u4E2D\u2026",
     "translation.failed": "\u65E0\u6CD5\u7FFB\u8BD1",
+    "translation.machineNotice": "\u673A\u5668\u7FFB\u8BD1 \xB7 \u53EF\u80FD\u6709\u8BEF",
     "translation.enableToggleLabel": "\u7FFB\u8BD1\u6211\u7684\u6D88\u606F",
     "translation.enableToggleDisclaimer": "\u5982\u679C\u4E4B\u524D\u672A\u542F\u7528\u7FFB\u8BD1\uFF0C\u53EA\u6709\u4ECE\u73B0\u5728\u5F00\u59CB\u53D1\u9001\u7684\u65B0\u6D88\u606F\u624D\u4F1A\u88AB\u7FFB\u8BD1\u3002",
     "translation.modeLabel": "\u7FFB\u8BD1\u663E\u793A\u65B9\u5F0F",
@@ -60091,6 +60212,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       throw new Error("Call response is missing callId");
     }
     const ttl = Number(d2.ttlSeconds);
+    const expiresAt = Number(d2.expiresAt);
     const livekitUrl = normalizeLivekitUrl(d2.livekitUrl);
     return {
       callId,
@@ -60099,7 +60221,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       group: typeof d2.group === "boolean" ? d2.group : null,
       livekitUrl,
       iceServers: mode2 === "p2p" ? normalizeIceServers(d2.iceServers) : [],
-      ttlSeconds: Number.isFinite(ttl) && ttl > 0 ? ttl : null
+      ttlSeconds: Number.isFinite(ttl) && ttl > 0 ? ttl : null,
+      expiresAt: Number.isFinite(expiresAt) && expiresAt > 0 ? expiresAt : null
     };
   };
   const DEFAULT_CALL_ROOM_TYPES = ["private", "group"];
@@ -61124,6 +61247,10 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     }
     return attachScheduledCallMeta(message);
   };
+  const isCallOutcomeFlag = (value) => {
+    const normalized = String(value ?? "").trim().toLowerCase();
+    return normalized === "true" || normalized === "1";
+  };
   const isCallLogMessage = (message) => {
     const type = String(message?.type || "").toLowerCase();
     return type === "call-state";
@@ -61132,7 +61259,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     if (!attrs) return false;
     const hasCaller = !!String(attrs.callerXmppUsername || "").trim();
     const hasDuration = attrs.durationMs !== void 0 && attrs.durationMs !== null && attrs.durationMs !== "";
-    return hasCaller || hasDuration;
+    const callId = String(attrs.callId || attrs.callid || "").trim();
+    return hasCaller || hasDuration || !!callId && (isCallOutcomeFlag(attrs.missed) || isCallOutcomeFlag(attrs.declined));
   };
   const formatCallDuration = (ms) => {
     const totalSeconds = Math.max(0, Math.round(ms / 1e3));
@@ -61150,17 +61278,17 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const isOutgoing = !!callerLocal && callerLocal === selfLocal;
     const durationMs = Number(raw.durationMs || 0);
     const kind = String(raw.kind || "").toLowerCase() === "audio" ? "audio" : "video";
-    let body;
-    if (durationMs > 0) {
-      body = `${isOutgoing ? "Outgoing" : "Incoming"} call \xB7 ${formatCallDuration(durationMs)}`;
-    } else {
-      body = isOutgoing ? "No answer" : "Missed call";
-    }
+    const outcome = isCallOutcomeFlag(raw.declined) ? "declined" : isCallOutcomeFlag(raw.missed) ? "missed" : void 0;
+    const missed = outcome === "missed" || outcome === void 0 && raw.missed == null && durationMs === 0;
+    let body = `${isOutgoing ? "Outgoing" : "Incoming"} call \xB7 ${formatCallDuration(durationMs)}`;
+    if (outcome === "declined") body = "Declined";
+    if (missed) body = isOutgoing ? "No answer" : "Missed call";
     const callLog = {
       callId: String(raw.callId || raw.callid || "").trim(),
       direction: isOutgoing ? "outgoing" : "incoming",
       durationMs,
-      missed: durationMs === 0,
+      missed,
+      ...outcome ? { outcome } : {},
       kind
     };
     return {
@@ -61173,7 +61301,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   };
   const formatCallLogLabel = (callLog, t2, fallbackBody = "") => {
     if (!callLog) return fallbackBody;
-    if (!callLog.durationMs || callLog.durationMs <= 0) {
+    if (callLog.outcome === "declined") return t2("call.declined");
+    if (callLog.missed ?? callLog.durationMs <= 0) {
       return callLog.direction === "outgoing" ? t2("call.noAnswer") : t2("call.missed");
     }
     const totalSeconds = Math.max(0, Math.round(callLog.durationMs / 1e3));
@@ -63310,73 +63439,6 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     if (signal.fromLocal === self2) return;
     p2pInbox.receive(signal);
   };
-  const pick = (data, keys2) => {
-    for (const k2 of keys2) {
-      const v2 = data?.[k2];
-      if (v2 !== void 0 && v2 !== null && String(v2).trim() !== "") {
-        return String(v2).trim();
-      }
-    }
-    return "";
-  };
-  const isCallPush = (data) => {
-    if (!data) return false;
-    const marker = pick(data, [
-      "type",
-      "pushType",
-      "category",
-      "messageType",
-      "event"
-    ]).toLowerCase();
-    if (marker === "call" || marker === "incoming-call" || marker === "call-token" || marker === "call-invite") {
-      return true;
-    }
-    const callId = pick(data, ["callId", "callid", "callID"]);
-    const hasCallField = !!pick(data, ["callToken", "livekitToken"]) || !!pick(data, ["callKind"]) || pick(data, ["kind"]).toLowerCase() === "audio" || pick(data, ["kind"]).toLowerCase() === "video";
-    return !!callId && hasCallField;
-  };
-  const parseCallPush = (data) => {
-    const d2 = data || {};
-    const roomRef = pick(d2, ["callRoom", "room", "roomJid", "jid", "chatId"]) || null;
-    const roomBareName = roomRef ? roomRef.split("@")[0] || roomRef : null;
-    const kindRaw = pick(d2, ["callKind", "kind"]).toLowerCase();
-    return {
-      callId: pick(d2, ["callId", "callid", "callID"]) || null,
-      token: pick(d2, ["callToken", "livekitToken", "token"]) || null,
-      // The server defaults a push without `kind` to audio, so the client does
-      // too; anything but an explicit "video" is an audio call.
-      kind: kindRaw === "video" ? "video" : "audio",
-      roomBareName,
-      roomRef,
-      callerName: pick(d2, ["callerName", "callerDisplayName", "senderName", "title"]) || null,
-      callerXmppUsername: pick(d2, ["callerXmppUsername", "callerUsername", "userJid", "senderJid"]).split("@")[0] || null,
-      isGroup: ["true", "1"].includes(pick(d2, ["group", "isGroup"]).toLowerCase())
-    };
-  };
-  const decodeJwtPayload = (token2) => {
-    if (!token2 || typeof token2 !== "string") return null;
-    const parts = token2.split(".");
-    if (parts.length < 2) return null;
-    try {
-      const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-      const padded = b64 + "=".repeat((4 - b64.length % 4) % 4);
-      const decoded = typeof atob === "function" ? atob(padded) : Buffer.from(padded, "base64").toString("binary");
-      const parsed = JSON.parse(decoded);
-      return parsed && typeof parsed === "object" ? parsed : null;
-    } catch {
-      return null;
-    }
-  };
-  const jwtExpiresAtMs = (token2) => {
-    const exp = Number(decodeJwtPayload(token2)?.exp);
-    return Number.isFinite(exp) && exp > 0 ? exp * 1e3 : null;
-  };
-  const CALL_TOKEN_MIN_REMAINING_MS = 3e3;
-  const getCallPushFreshness = (data, now = Date.now()) => {
-    const expiresAt = jwtExpiresAtMs(parseCallPush(data).token);
-    if (expiresAt === null) return { fresh: true, expiresAt: null };
-    return { fresh: expiresAt - now >= CALL_TOKEN_MIN_REMAINING_MS, expiresAt };
-  };
   const HANDLED_CALLS_TTL_MS = 2 * 6e4;
   const HANDLED_CALLS_STORAGE_KEY = "@ethora/chat-component:handledCalls";
   const memory = /* @__PURE__ */ new Map();
@@ -63570,6 +63632,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const text2 = String(value ?? "").trim().toLowerCase();
     return text2 === "true" || text2 === "1";
   };
+  const isMissedCallState = (attrs) => isTrueishAttr(attrs?.missed) || [attrs?.state || attrs?.event, attrs?.reason].some(
+    (value) => String(value || "").trim().toLowerCase() === "missed"
+  );
   const lookupUserName = (xmppUsername) => {
     if (!xmppUsername) return "";
     const usersSet = store.getState().rooms.usersSet || {};
@@ -63631,11 +63696,10 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     if (!match2) return null;
     return Number(match2.slice(0, 13));
   };
-  const isFreshCallToken = (stanza) => {
+  const getFreshCallTokenTimestamp = (stanza) => {
     const stanzaId = stanza.getChild("stanza-id")?.attrs?.id;
     const createdTs = extractNumericTimestamp(stanzaId);
-    if (!createdTs) return false;
-    return Math.abs(Date.now() - createdTs) <= MAX_CALL_TOKEN_AGE_MS;
+    return createdTs && Math.abs(Date.now() - createdTs) <= MAX_CALL_TOKEN_AGE_MS ? createdTs : null;
   };
   const resolveRoomByStanzaRoom = (roomAttr) => {
     const rooms = store.getState().rooms.rooms || {};
@@ -63676,9 +63740,16 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const roomMatches = !!stanzaRoomAttr && (currentCall.roomJid === stanzaRoomAttr || currentCall.roomName === stanzaRoomAttr || currentCall.roomBareName === stanzaRoomAttr || (currentCall.roomJid || "").split("@")[0] === stanzaRoomAttr);
     const callIdMatches = !!stanzaCallId && !!currentCall.callId && currentCall.callId === stanzaCallId;
     const callIdConflicts = !!stanzaCallId && !!currentCall.callId && currentCall.callId !== stanzaCallId;
-    const isTerminalState = state2 === "ended" || state2 === "declined" || state2 === "cancelled" || state2 === "canceled" || state2 === "timeout" || state2 === "rejected";
+    const awaitingOutgoingCallId = currentCall.direction === "outgoing" && currentCall.phase === "requesting" && !currentCall.callId;
+    const matchesActiveCall = callIdMatches || roomMatches && !callIdConflicts && !awaitingOutgoingCallId;
+    const isMissed = isMissedCallState(data.attrs);
+    const isTerminalState = isMissed || state2 === "ended" || state2 === "declined" || state2 === "cancelled" || state2 === "canceled" || state2 === "timeout" || state2 === "rejected";
     const isServerCallLog = !state2 && callStateHasLogData(data.attrs || {});
-    if ((callIdMatches || roomMatches && !callIdConflicts) && (isTerminalState || isServerCallLog)) {
+    if (matchesActiveCall && (isTerminalState || isServerCallLog)) {
+      if (isMissed && currentCall.direction === "outgoing") {
+        store.dispatch(setCallError(CALL_NO_ANSWER_MESSAGE));
+        return;
+      }
       store.dispatch(endCall());
     }
   };
@@ -63702,7 +63773,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         } catch {
         }
         const fromRoom = String(stanza.attrs?.from || "").split("/")[0].split("@")[0].trim();
-        const declinedInGroup = String(data.attrs?.state || "").toLowerCase() === "declined" && isTrueishAttr(data.attrs?.group);
+        const declinedInGroup = String(data.attrs?.state || "").toLowerCase() === "declined" && isTrueishAttr(data.attrs?.group) && !isMissedCallState(data.attrs);
         if (!declinedInGroup) {
           handleCallStateData(data, fromRoom);
         }
@@ -63732,7 +63803,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         return true;
       }
       if (dataType === "call-state-declined") {
-        if (isTrueishAttr(data.attrs?.group)) {
+        if (isTrueishAttr(data.attrs?.group) && !isMissedCallState(data.attrs)) {
           ethoraLogger.log("[call] group member declined", {
             by: data.attrs?.by,
             callId: data.attrs?.callId
@@ -63753,11 +63824,16 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         if (videoCallsConfig?.enabled !== true) {
           return true;
         }
-        if (!isFreshCallToken(inner)) {
+        const tokenIssuedAt = getFreshCallTokenTimestamp(inner);
+        if (tokenIssuedAt === null) {
           return true;
         }
         const attrs = parseCallTokenAttrs(data.attrs);
-        if ((attrs.livekitUrl || attrs.iceServers || attrs.callerName || attrs.caller) && !isSystemAccountSender(inner.attrs?.from, sessionXmppDomain())) {
+        const isTrustedTokenSender = isSystemAccountSender(
+          inner.attrs?.from,
+          sessionXmppDomain()
+        );
+        if (!isTrustedTokenSender && (attrs.livekitUrl || attrs.iceServers || attrs.callerName || attrs.caller)) {
           ethoraLogger.log(
             "[call] ignoring livekitUrl/ice/callerName/caller on a call-token not sent by the system account",
             { from: inner.attrs?.from }
@@ -63798,7 +63874,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
           }
         }
         const roomJid = resolvedRoom?.jid || (stanzaRoom.includes("@") ? stanzaRoom : "");
-        const jwtPayload = isP2P ? null : decodeJwtPayload(token2);
+        const jwtPayload = isP2P ? null : decodeJwtPayload$1(token2);
         const jwtName = group ? "" : safeCallName(extractCallerDisplayName(jwtPayload)) || "";
         const resolvedTitle = String(resolvedRoom?.name || "").trim();
         const titleLooksBad = !resolvedTitle || ["deleted", "deleted user", "unknown", "null"].includes(
@@ -63811,7 +63887,10 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         if (!roomJid) return true;
         const callId = extractCallId(data, jwtPayload);
         if (isP2P && !callId) return true;
-        if (isP2P && isCallHandled(callNotificationKey(callId, stanzaRoom))) {
+        const expiresAtAttr = Number(data.attrs?.expiresAt);
+        const ringExpiresAt = isTrustedTokenSender && Number.isFinite(expiresAtAttr) && expiresAtAttr > 0 ? expiresAtAttr : null;
+        const answerUntil = (ringExpiresAt ?? tokenIssuedAt + CALL_RING_TIMEOUT_MS) - CALL_ANSWER_BUFFER_MS;
+        if (isP2P && (answerUntil <= Date.now() || isCallHandled(callNotificationKey(callId, stanzaRoom)))) {
           return true;
         }
         const callState = store.getState().call;
@@ -63852,7 +63931,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
               roomJid,
               token: token2,
               callId: callId || null,
-              livekitUrl: attrs.livekitUrl
+              livekitUrl: attrs.livekitUrl,
+              ringExpiresAt
             })
           );
           return true;
@@ -63866,6 +63946,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
             roomName: incomingRoomName,
             roomBareName: stanzaRoom,
             token: token2,
+            answerUntil,
             kind,
             callId: callId || null,
             peerXmppUsername: peerXmppUsername || null,
@@ -67866,7 +67947,7 @@ ${messageId}`;
       return ok2;
     });
   };
-  const RING_TIMEOUT_MS = 45e3;
+  const RING_TIMEOUT_MS = CALL_RING_TIMEOUT_MS - CALL_ANSWER_BUFFER_MS;
   const RECENT_TTL_MS = 5 * 6e4;
   const DECLINE_DEDUPE_MS = 1e4;
   const raisedFromPush = /* @__PURE__ */ new Map();
@@ -67886,15 +67967,19 @@ ${messageId}`;
   };
   let pendingCallPush = null;
   const holdCallPush = (data, answer, swShows = false) => {
+    if (pendingCallPush?.answer && !answer) {
+      const callId = parseCallPush(data).callId;
+      if (callId && parseCallPush(pendingCallPush.data).callId === callId) return;
+    }
     pendingCallPush = { data, answer, heldAt: Date.now(), swShows };
   };
   const takePendingCallPush = (now = Date.now()) => {
     const held = pendingCallPush;
     pendingCallPush = null;
     if (!held) return null;
-    const { fresh, expiresAt } = getCallPushFreshness(held.data, now);
+    const { fresh, answerUntil } = getCallPushFreshness(held.data, now);
     if (!fresh) return null;
-    if (expiresAt === null && now - held.heldAt > RING_TIMEOUT_MS) return null;
+    if (answerUntil === null && now - held.heldAt >= RING_TIMEOUT_MS) return null;
     return held;
   };
   const dropPendingCallPush = (callId) => {
@@ -67935,8 +68020,10 @@ ${messageId}`;
   const raiseIncomingCallFromPush = (ctx, data, options = {}) => {
     const parsed = parseCallPush(data);
     const answer = options.answer === true;
-    if (!getCallPushFreshness(data).fresh) return "expired";
-    if (!parsed.token) return "no-token";
+    const { fresh, answerUntil } = getCallPushFreshness(data);
+    if (!fresh) return "expired";
+    const canAnswer = parsed.mode === "p2p" ? Boolean(parsed.callId && parsed.callerXmppUsername && parsed.roomRef) : Boolean(parsed.token);
+    if (!canAnswer) return "no-token";
     const callKey = callNotificationKey(parsed.callId, parsed.roomRef);
     if (isCallHandled(callKey)) {
       const current2 = ctx.getState()?.call;
@@ -67952,6 +68039,9 @@ ${messageId}`;
       holdCallPush(data, answer, options.swShows === true);
       return "held";
     }
+    const selfLocal = selfLocalOf(ctx.getState());
+    const recipient = String(data.userJid || "").split("@")[0].trim().toLowerCase();
+    if (recipient && recipient !== selfLocal.toLowerCase()) return "handled";
     const roomJid = ctx.normalizeRoomJid(parsed.roomRef || "");
     ctx.dispatch(
       setIncomingCallToken({
@@ -67960,10 +68050,14 @@ ${messageId}`;
         // name (the call slice also refuses those for roomName).
         roomName: safeCallName(parsed.callerName) || parsed.roomBareName,
         roomBareName: parsed.roomBareName,
-        token: parsed.token,
+        token: parsed.token || "",
+        mode: parsed.mode,
+        answerUntil: answerUntil ?? Date.now() + RING_TIMEOUT_MS,
         kind: parsed.kind,
         callId: parsed.callId,
-        peerXmppUsername: derivePeer(parsed, selfLocalOf(ctx.getState())),
+        peerXmppUsername: derivePeer(parsed, selfLocal),
+        callerName: parsed.callerName,
+        callerXmppUsername: parsed.callerXmppUsername,
         isGroup: parsed.isGroup
       })
     );
@@ -67975,6 +68069,7 @@ ${messageId}`;
     }
     if (answer) {
       ctx.dispatch(acceptIncomingCall());
+      if (ctx.getState().call.phase !== "connecting") return "expired";
       rememberCallDecision(callKey);
       broadcastCallOutcome(callKey, "accepted");
       return "accepted";
@@ -84332,7 +84427,8 @@ ${messageId}`;
         mode: result.mode,
         group: result.group,
         livekitUrl: result.livekitUrl,
-        iceServers: result.iceServers
+        iceServers: result.iceServers,
+        ringExpiresAt: result.expiresAt
       })
     );
   }
@@ -87812,7 +87908,7 @@ ${messageId}`;
   font-weight: 400;
   color: var(--ethora-color-text-secondary, #555555);
 `;
-  const Notice$1 = gt.div`
+  const Notice$2 = gt.div`
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -87827,7 +87923,7 @@ ${messageId}`;
 `;
   const RemovedByModerators = () => {
     const t2 = useT();
-    return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice$1, { "data-testid": "media-removed", role: "note", children: [
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice$2, { "data-testid": "media-removed", role: "note", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldIcon, { size: 14 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("ts.media.removed") })
     ] });
@@ -91726,6 +91822,19 @@ ${messageId}`;
   width: 100%;
   background-color: ${(props) => props.$isUser ? props.$configColorUser || "var(--ethora-color-primary, #0052CD)" : props.$configColor || "var(--ethora-color-primary, #0052CD)"};
 `;
+  const showsMachineTranslationNotice = (config) => config?.translates?.showMachineTranslationNotice !== false;
+  const Notice$1 = gt.div`
+  margin-top: 4px;
+  font-size: var(--ethora-font-size-xs, 12px);
+  line-height: 1.35;
+  font-style: italic;
+  color: currentColor;
+  opacity: 0.6;
+`;
+  const MachineTranslationNotice = () => {
+    const t2 = useT();
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(Notice$1, { className: "message-machine-translation-notice", "data-testid": "machine-translation-notice", children: t2("translation.machineNotice") });
+  };
   const toBaseLanguage = (locale) => String(locale || "").split("-")[0].toLowerCase();
   const TRANSLATION_PENDING_MAX_AGE_MS = 3 * 6e4;
   const sentAtMs = (message) => {
@@ -91880,7 +91989,6 @@ ${messageId}`;
     const dispatch = useAppDispatch();
     const [phase, setPhase] = reactExports.useState("idle");
     const [translated, setTranslated] = reactExports.useState(null);
-    const [showOriginal, setShowOriginal] = reactExports.useState(false);
     const translates = config?.translates;
     const originalText = String(message?.body || "");
     const sourceLocale = message?.langSource;
@@ -91955,8 +92063,15 @@ ${messageId}`;
       }
     }, [phase, resolved.hasTranslation, resolved.isPending, resolved.displayText]);
     if (!shouldShow) return null;
+    const reveal = () => {
+      if (translated && (hasHostTranslate || !resolved.hasTranslation)) {
+        setPhase("done");
+        return;
+      }
+      runTranslate();
+    };
     if (phase === "idle") {
-      return /* @__PURE__ */ jsxRuntimeExports.jsx(TranslateLink, { $color: linkColor, onClick: runTranslate, children: t2("action.translate") });
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(TranslateLink, { $color: linkColor, onClick: reveal, children: t2("action.translate") });
     }
     if (phase === "loading" || phase === "awaiting") {
       return /* @__PURE__ */ jsxRuntimeExports.jsx(TranslateLink, { $color: linkColor, as: "span", children: t2("translation.translating") });
@@ -91973,15 +92088,9 @@ ${messageId}`;
           $configColor: config?.colors?.primary
         }
       ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(CustomMessageText, { children: showOriginal ? originalText : translated }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        TranslateLink,
-        {
-          $color: linkColor,
-          onClick: () => setShowOriginal((v2) => !v2),
-          children: showOriginal ? t2("action.translate") : t2("action.showOriginal")
-        }
-      )
+      /* @__PURE__ */ jsxRuntimeExports.jsx(CustomMessageText, { children: translated }),
+      showsMachineTranslationNotice(config) && /* @__PURE__ */ jsxRuntimeExports.jsx(MachineTranslationNotice, {}),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(TranslateLink, { $color: linkColor, onClick: () => setPhase("idle"), children: t2("action.showOriginal") })
     ] });
   };
   const QR_CHAT_STORAGE_KEY = localStorageConstants.ETHORA_QR_CHAT_ID;
@@ -93280,13 +93389,16 @@ ${messageId}`;
                               )
                             ] });
                             if (!translationDisplay.hasTranslation) return body;
-                            return /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            return /* @__PURE__ */ jsxRuntimeExports.jsxs(
                               TranslatedMessageBody,
                               {
                                 isUser,
                                 originalText: isUser ? translationDisplay.originalText : stripBotMarkup(translationDisplay.originalText),
                                 accentColor: config?.colors?.primary,
-                                children: body
+                                children: [
+                                  body,
+                                  !isUser && showsMachineTranslationNotice(config) && /* @__PURE__ */ jsxRuntimeExports.jsx(MachineTranslationNotice, {})
+                                ]
                               }
                             );
                           })(),
@@ -95924,7 +96036,6 @@ ${messageId}`;
     const [isSmallScreen, setIsSmallScreen] = reactExports.useState(
       () => typeof window !== "undefined" && window.innerWidth < 768
     );
-    const [isRouteActive, setIsRouteActive] = reactExports.useState(true);
     const conferenceServer = config?.xmppSettings?.conference;
     const dispatch = useDispatch();
     reactExports.useEffect(() => {
@@ -96048,21 +96159,21 @@ ${messageId}`;
     const isRoomsRetryLoaderVisible = Boolean(
       config?.enableRoomsRetry?.enabled && isRetrying && isRetrying !== "norooms"
     );
-    const isStartupLoaderVisible = !showModal && !isConnectingLoaderVisible && !isRoomsRetryLoaderVisible && user.xmppPassword !== "" && user.xmppUsername !== "" && isRouteActive && !showShell;
+    const isStartupLoaderVisible = !showModal && !isConnectingLoaderVisible && !isRoomsRetryLoaderVisible && user.xmppPassword !== "" && user.xmppUsername !== "" && !showShell;
     useLoaderDebug("chat-wrapper-connecting-loader", isConnectingLoaderVisible);
     useLoaderDebug("chat-wrapper-retry-loader", isRoomsRetryLoaderVisible);
     useLoaderDebug("chat-wrapper-startup-loader", isStartupLoaderVisible);
+    const isSingleRoom = Boolean(config?.disableRooms);
     reactExports.useEffect(() => {
-      if (typeof window === "undefined") return;
-      const mountPathname = window.location.pathname;
+      if (typeof window === "undefined" || isSingleRoom) return;
+      let lastPathname = window.location.pathname;
       const syncRouteState = () => {
-        const stillOnMountRoute = window.location.pathname === mountPathname;
-        setIsRouteActive(stillOnMountRoute);
-        if (!stillOnMountRoute && activeRoomJID) {
+        if (window.location.pathname === lastPathname) return;
+        lastPathname = window.location.pathname;
+        if (activeRoomJID) {
           dispatch(setCurrentRoom({ roomJID: null }));
         }
       };
-      syncRouteState();
       const interval = window.setInterval(syncRouteState, 250);
       window.addEventListener("popstate", syncRouteState);
       window.addEventListener("hashchange", syncRouteState);
@@ -96071,7 +96182,7 @@ ${messageId}`;
         window.removeEventListener("popstate", syncRouteState);
         window.removeEventListener("hashchange", syncRouteState);
       };
-    }, [activeRoomJID, dispatch]);
+    }, [activeRoomJID, dispatch, isSingleRoom]);
     if (showModal) {
       return /* @__PURE__ */ jsxRuntimeExports.jsx(
         ErrorFallback,
@@ -96141,9 +96252,6 @@ ${messageId}`;
         return /* @__PURE__ */ jsxRuntimeExports.jsx(ChatWrapperBox, { style: { ...MainComponentStyles }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(FallbackScreen, { content: config.fallbackScreens.noUser }) });
       }
       return /* @__PURE__ */ jsxRuntimeExports.jsx(LoginForm, { config });
-    }
-    if (!isRouteActive) {
-      return null;
     }
     if (config?.fallbackScreens?.noRoom != null && inited && !isRoomsLoading && !hasRooms) {
       return /* @__PURE__ */ jsxRuntimeExports.jsx(ChatWrapperBox, { style: { ...MainComponentStyles }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(FallbackScreen, { content: config.fallbackScreens.noRoom }) });
