@@ -38641,7 +38641,7 @@ Example:
       let onCanceled;
       let uploadThrottled, downloadThrottled;
       let flushUpload, flushDownload, flushDownloadWithEvent;
-      function done() {
+      function done2() {
         flushUpload && flushUpload();
         flushDownload && flushDownload();
         _config.cancelToken && _config.cancelToken.unsubscribe(onCanceled);
@@ -38656,7 +38656,7 @@ Example:
         }
         if (request.status === 0 && (parseProtocol(normalizeURLForProtocolCheck(_config.url)) || parseProtocol(platform.origin)) !== "file" && !(request.responseURL && request.responseURL.startsWith("file:"))) {
           reject(new AxiosError$1("Request aborted", AxiosError$1.ECONNABORTED, config, request));
-          done();
+          done2();
           request = null;
           return;
         }
@@ -38689,11 +38689,11 @@ Example:
         settle(
           function _resolve(value) {
             resolve2(value);
-            done();
+            done2();
           },
           function _reject(err) {
             reject(err);
-            done();
+            done2();
           },
           response
         );
@@ -38717,7 +38717,7 @@ Example:
           return;
         }
         reject(new AxiosError$1("Request aborted", AxiosError$1.ECONNABORTED, config, request));
-        done();
+        done2();
         request = null;
       };
       request.onerror = function handleError(event) {
@@ -38725,7 +38725,7 @@ Example:
         const err = new AxiosError$1(msg, AxiosError$1.ERR_NETWORK, config, request);
         err.event = event || null;
         reject(err);
-        done();
+        done2();
         request = null;
       };
       request.ontimeout = function handleTimeout() {
@@ -38742,7 +38742,7 @@ Example:
             request
           )
         );
-        done();
+        done2();
         request = null;
       };
       requestData === void 0 && requestHeaders.setContentType(null);
@@ -38776,7 +38776,7 @@ Example:
           }
           reject(!cancel || cancel.type ? new CanceledError$1(null, config, request) : cancel);
           request.abort();
-          done();
+          done2();
           request = null;
         };
         _config.cancelToken && _config.cancelToken.subscribe(onCanceled);
@@ -38793,7 +38793,7 @@ Example:
             config
           )
         );
-        done();
+        done2();
         return;
       }
       request.send(requestData || null);
@@ -38872,8 +38872,8 @@ Example:
     const reader = stream.getReader();
     try {
       for (; ; ) {
-        const { done, value } = await reader.read();
-        if (done) {
+        const { done: done2, value } = await reader.read();
+        if (done2) {
           break;
         }
         yield value;
@@ -38885,10 +38885,10 @@ Example:
   const trackStream = (stream, chunkSize, onProgress, onFinish) => {
     const iterator2 = readBytes(stream, chunkSize);
     let bytes = 0;
-    let done;
+    let done2;
     let _onFinish = (e2) => {
-      if (!done) {
-        done = true;
+      if (!done2) {
+        done2 = true;
         onFinish && onFinish(e2);
       }
     };
@@ -38896,8 +38896,8 @@ Example:
       {
         async pull(controller) {
           try {
-            const { done: done2, value } = await iterator2.next();
-            if (done2) {
+            const { done: done3, value } = await iterator2.next();
+            if (done3) {
               _onFinish();
               controller.close();
               return;
@@ -41857,9 +41857,9 @@ It is disabled in production builds, so you don't need to worry about that.`);
       return false;
     }
     if (cache2?.has(value)) return false;
-    const entries = getEntries != null ? getEntries(value) : Object.entries(value);
+    const entries2 = getEntries != null ? getEntries(value) : Object.entries(value);
     const hasIgnoredPaths = ignoredPaths.length > 0;
-    for (const [key, nestedValue] of entries) {
+    for (const [key, nestedValue] of entries2) {
       const nestedPath = path2 ? path2 + "." + key : key;
       if (hasIgnoredPaths) {
         const hasMatches = ignoredPaths.some((ignored) => {
@@ -42954,8 +42954,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       if (prefix2) out.set(prefix2, input);
       return out;
     }
-    const entries = Array.isArray(input) ? input.map((v2, i2) => [String(i2), v2]) : Object.entries(input);
-    for (const [k2, v2] of entries) {
+    const entries2 = Array.isArray(input) ? input.map((v2, i2) => [String(i2), v2]) : Object.entries(input);
+    for (const [k2, v2] of entries2) {
       const path2 = prefix2 ? `${prefix2}.${k2}` : k2;
       if (depth >= MAX_DEPTH) out.set(path2, v2);
       else flattenConfig(v2, out, path2, depth + 1);
@@ -43637,7 +43637,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const aLocal = isLocalCallLogEntry(a2);
     const bLocal = isLocalCallLogEntry(b2);
     const identity = aLocal === bLocal ? a2 : aLocal ? b2 : a2;
-    const display = (a2.callLog?.durationMs || 0) >= (b2.callLog?.durationMs || 0) ? a2 : b2;
+    const aHasOutcome = !!a2.callLog?.outcome;
+    const bHasOutcome = !!b2.callLog?.outcome;
+    const display = aHasOutcome === bHasOutcome ? (a2.callLog?.durationMs || 0) >= (b2.callLog?.durationMs || 0) ? a2 : b2 : aHasOutcome ? a2 : b2;
     if (identity === display) return identity;
     return {
       ...display,
@@ -44390,6 +44392,18 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
           message.translations[locale] = entry;
         });
       },
+      // mod_translate's on_demand mode: a translation was asked for and its
+      // answer goes through applyTranslationUpdate, which clears the mark.
+      // Until then the bubble shows "Translating…" (resolveMessageTranslation
+      // reads translationPending/translationPendingSince).
+      markTranslationRequested(state2, action) {
+        const { roomJID, messageId, since } = action.payload;
+        if (!isSafeKey(roomJID)) return;
+        forEachMessageCopy(state2, roomJID, messageId, (message) => {
+          message.translationPending = true;
+          message.translationPendingSince = since;
+        });
+      },
       applyTranslationUpdate(state2, action) {
         const { roomJID, ids, translations } = action.payload;
         if (!isSafeKey(roomJID) || !Array.isArray(ids) || !ids.length) return;
@@ -44979,6 +44993,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     setMediaUploadState,
     editRoomMessage,
     setMessageTranslation,
+    markTranslationRequested,
     applyTranslationUpdate,
     setComposing,
     setIsLoading,
@@ -45046,6 +45061,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   });
   const { addMessageToHeap, removeMessageFromHeapById, clearHeap } = roomHeapSlice.actions;
   const roomHeapSlice$1 = roomHeapSlice.reducer;
+  const CALL_NO_ANSWER_MESSAGE = "No answer";
   const MAX_CALL_NAME_LENGTH = 80;
   const HEX24 = "[0-9a-fA-F]{24}";
   const USER_ID = `${HEX24}_${HEX24}(?:@[A-Za-z0-9.]+)?`;
@@ -45073,6 +45089,89 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const local = text2.split("/")[0];
     return /^[A-Za-z0-9_-]{1,128}(?:@[A-Za-z0-9.-]+)?$/.test(local) ? local : null;
   };
+  const CALL_RING_TIMEOUT_MS = 6e4;
+  const CALL_ANSWER_BUFFER_MS = 5e3;
+  const pick = (data, keys2) => {
+    for (const k2 of keys2) {
+      const v2 = data?.[k2];
+      if (v2 !== void 0 && v2 !== null && String(v2).trim() !== "") {
+        return String(v2).trim();
+      }
+    }
+    return "";
+  };
+  const isCallPush = (data) => {
+    if (!data) return false;
+    const marker = pick(data, [
+      "type",
+      "pushType",
+      "category",
+      "messageType",
+      "event"
+    ]).toLowerCase();
+    if (marker === "call" || marker === "incoming-call" || marker === "call-token" || marker === "call-invite") {
+      return true;
+    }
+    const callId = pick(data, ["callId", "callid", "callID"]);
+    const hasCallField = !!pick(data, ["callToken", "livekitToken"]) || !!pick(data, ["callKind"]) || pick(data, ["kind"]).toLowerCase() === "audio" || pick(data, ["kind"]).toLowerCase() === "video";
+    return !!callId && hasCallField;
+  };
+  const parseCallPush = (data) => {
+    const d2 = data || {};
+    const roomRef = pick(d2, ["callRoom", "room", "roomJid", "jid", "chatId"]) || null;
+    const roomBareName = roomRef ? roomRef.split("@")[0] || roomRef : null;
+    const kindRaw = pick(d2, ["callKind", "kind"]).toLowerCase();
+    const isGroup = ["true", "1"].includes(pick(d2, ["group", "isGroup"]).toLowerCase());
+    return {
+      callId: pick(d2, ["callId", "callid", "callID"]) || null,
+      token: pick(d2, ["callToken", "livekitToken", "token"]) || null,
+      mode: !isGroup && pick(d2, ["mode"]).toLowerCase() === "p2p" ? "p2p" : "livekit",
+      // The server defaults a push without `kind` to audio, so the client does
+      // too; anything but an explicit "video" is an audio call.
+      kind: kindRaw === "video" ? "video" : "audio",
+      roomBareName,
+      roomRef,
+      callerName: pick(d2, ["callerName", "callerDisplayName", "senderName", "title"]) || null,
+      callerXmppUsername: pick(d2, ["callerXmppUsername", "callerUsername", "senderJid"]).split("@")[0] || null,
+      isGroup
+    };
+  };
+  const decodeJwtPayload$1 = (token2) => {
+    if (!token2 || typeof token2 !== "string") return null;
+    const parts = token2.split(".");
+    if (parts.length < 2) return null;
+    try {
+      const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
+      const padded = b64 + "=".repeat((4 - b64.length % 4) % 4);
+      const decoded = typeof atob === "function" ? atob(padded) : Buffer.from(padded, "base64").toString("binary");
+      const parsed = JSON.parse(decoded);
+      return parsed && typeof parsed === "object" ? parsed : null;
+    } catch {
+      return null;
+    }
+  };
+  const jwtExpiresAtMs = (token2) => {
+    const exp = Number(decodeJwtPayload$1(token2)?.exp);
+    return Number.isFinite(exp) && exp > 0 ? exp * 1e3 : null;
+  };
+  const readEpochMs = (value) => {
+    const ms = Number(value);
+    return Number.isFinite(ms) && ms > 0 ? ms : Infinity;
+  };
+  const getCallPushFreshness = (data, now = Date.now()) => {
+    const expiresAt = Math.min(
+      readEpochMs(data?.expiresAt),
+      jwtExpiresAtMs(parseCallPush(data).token) ?? Infinity
+    );
+    const answerUntil = Math.min(
+      readEpochMs(data?.answerUntil),
+      expiresAt - CALL_ANSWER_BUFFER_MS
+    );
+    return {
+      fresh: now < answerUntil,
+      answerUntil: Number.isFinite(answerUntil) ? answerUntil : null
+    };
+  };
   const initialState$3 = {
     phase: "idle",
     direction: null,
@@ -45087,6 +45186,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     e2eeKeyCallId: null,
     error: null,
     startedAt: null,
+    ringExpiresAt: null,
+    answerUntil: null,
     connectedAt: null,
     mode: "livekit",
     isGroup: false,
@@ -45123,6 +45224,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         state2.e2eeKeyCallId = null;
         state2.error = null;
         state2.startedAt = Date.now();
+        state2.ringExpiresAt = null;
+        state2.answerUntil = null;
         state2.connectedAt = null;
         state2.mode = "livekit";
         state2.isGroup = action.payload.isGroup === true;
@@ -45137,6 +45240,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       setOutgoingCallRoute(state2, action) {
         if (state2.direction !== "outgoing") return;
         if (action.payload.startedAt !== state2.startedAt) return;
+        if (state2.phase !== "error" && action.payload.ringExpiresAt) {
+          state2.ringExpiresAt = action.payload.ringExpiresAt;
+        }
         if (state2.phase !== "requesting") {
           if (state2.phase !== "connecting" || action.payload.mode !== "livekit") {
             return;
@@ -45151,7 +45257,19 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         state2.iceServers = action.payload.mode === "p2p" ? action.payload.iceServers || [] : null;
       },
       setIncomingCallToken(state2, action) {
-        if (shouldIgnoreIncomingToken(state2, action.payload)) return;
+        const now = Date.now();
+        const tokenExpiresAt = jwtExpiresAtMs(action.payload.token);
+        const answerUntil = Math.min(
+          action.payload.answerUntil ?? now + CALL_RING_TIMEOUT_MS - CALL_ANSWER_BUFFER_MS,
+          tokenExpiresAt === null ? Infinity : tokenExpiresAt - CALL_ANSWER_BUFFER_MS
+        );
+        if (shouldIgnoreIncomingToken(state2, action.payload)) {
+          if (state2.phase === "ringing-incoming" && state2.callId && state2.callId === action.payload.callId) {
+            state2.answerUntil = Math.min(state2.answerUntil ?? Infinity, answerUntil);
+          }
+          return;
+        }
+        if (answerUntil <= now) return;
         state2.phase = "ringing-incoming";
         state2.direction = "incoming";
         state2.kind = action.payload.kind || "video";
@@ -45162,7 +45280,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         state2.peerXmppUsername = action.payload.peerXmppUsername || null;
         state2.token = action.payload.token;
         state2.error = null;
-        state2.startedAt = Date.now();
+        state2.startedAt = now;
+        state2.ringExpiresAt = null;
+        state2.answerUntil = answerUntil;
         state2.connectedAt = null;
         state2.mode = action.payload.mode || "livekit";
         state2.isGroup = action.payload.isGroup === true;
@@ -45179,6 +45299,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         state2.roomJid = action.payload.roomJid;
         state2.token = action.payload.token;
         if (action.payload.callId) state2.callId = action.payload.callId;
+        if (action.payload.ringExpiresAt) state2.ringExpiresAt = action.payload.ringExpiresAt;
         if (action.payload.livekitUrl) state2.livekitUrl = action.payload.livekitUrl;
         state2.error = null;
         state2.startedAt = state2.startedAt || Date.now();
@@ -45186,6 +45307,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       acceptIncomingCall(state2) {
         if (state2.direction !== "incoming") return;
         if (state2.phase !== "ringing-incoming") return;
+        if (state2.answerUntil !== null && Date.now() >= state2.answerUntil) return;
         state2.phase = "connecting";
         state2.error = null;
         state2.startedAt = state2.startedAt || Date.now();
@@ -49169,7 +49291,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   const ANONYMOUS_PERSIST_SECRET_KEY = sha256Exports.sha256(
     [KEY_NAMESPACE, "anonymous", appToken$1].join("|")
   );
-  const decodeJwtPayload$1 = (token2) => {
+  const decodeJwtPayload = (token2) => {
     if (!token2 || typeof token2 !== "string") return null;
     const raw = token2.trim().replace(/^JWT\s+/i, "");
     const parts = raw.split(".");
@@ -49185,7 +49307,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     }
   };
   const readStableIdentity = (user) => {
-    const payload = decodeJwtPayload$1(user?.token);
+    const payload = decodeJwtPayload(user?.token);
     const claims = payload?.data && typeof payload.data === "object" ? payload.data : payload;
     const userId = String(
       claims?.userId ?? claims?._id ?? user?._id ?? ""
@@ -49717,10 +49839,10 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   const MAX_PERSISTED_ROOMS = 100;
   const compactDraftsForPersist = (drafts) => {
     if (!drafts || typeof drafts !== "object" || Array.isArray(drafts)) return {};
-    const entries = Object.entries(drafts).filter(
+    const entries2 = Object.entries(drafts).filter(
       ([jid2, text2]) => typeof jid2 === "string" && jid2.includes("@") && typeof text2 === "string" && text2.length > 0
     ).map(([jid2, text2]) => [jid2, text2.slice(0, MAX_DRAFT_LENGTH)]);
-    return Object.fromEntries(entries.slice(-MAX_PERSISTED_DRAFTS));
+    return Object.fromEntries(entries2.slice(-MAX_PERSISTED_DRAFTS));
   };
   const PERSISTED_ROOMS_CHAR_BUDGET = 1e6;
   const getRoomActivityTimestamp$1 = (room) => room?.lastMessageTimestamp || room?.messageStats?.lastMessageTimestamp || room?.lastViewedTimestamp || 0;
@@ -50746,7 +50868,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   const negative = /* @__PURE__ */ new Map();
   let debounceTimer = null;
   let activeWorkers = 0;
-  const queue = [];
+  const queue$1 = [];
   let insertBuffer = [];
   const refreshTimers = /* @__PURE__ */ new Map();
   const refreshAgain = /* @__PURE__ */ new Set();
@@ -50849,7 +50971,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     if (store.getState().rooms?.usersSet?.[id2]) return "resolved";
     const n2 = negative.get(id2);
     if (n2 && isNegative(id2)) return n2.kind === "error" ? "failed" : n2.kind;
-    if (pending.has(id2) || inflight$1.has(id2) || queue.includes(id2)) {
+    if (pending.has(id2) || inflight$1.has(id2) || queue$1.includes(id2)) {
       return "pending";
     }
     if (n2 && n2.kind === "error") return "failed";
@@ -50890,17 +51012,17 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     }
     notify();
   };
-  const pump = (gen) => {
-    while (activeWorkers < CONCURRENCY && queue.length) {
-      const id2 = queue.shift();
+  const pump$1 = (gen) => {
+    while (activeWorkers < CONCURRENCY && queue$1.length) {
+      const id2 = queue$1.shift();
       activeWorkers++;
       inflight$1.add(id2);
       void fetchOne(id2, gen).finally(() => {
         if (gen !== generation) return;
         inflight$1.delete(id2);
         activeWorkers--;
-        if (refreshAgain.delete(id2) && !queue.includes(id2)) queue.push(id2);
-        if (queue.length) pump(gen);
+        if (refreshAgain.delete(id2) && !queue$1.includes(id2)) queue$1.push(id2);
+        if (queue$1.length) pump$1(gen);
         else if (activeWorkers === 0) flushInserts();
       });
     }
@@ -50948,8 +51070,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         return;
       }
     }
-    for (const id2 of ids) if (!queue.includes(id2)) queue.push(id2);
-    pump(gen);
+    for (const id2 of ids) if (!queue$1.includes(id2)) queue$1.push(id2);
+    pump$1(gen);
   };
   function requestUsers(ids) {
     if (!Array.isArray(ids) || !ids.length) return;
@@ -50991,8 +51113,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
           refreshAgain.add(id2);
           return;
         }
-        if (!queue.includes(id2)) queue.push(id2);
-        pump(gen);
+        if (!queue$1.includes(id2)) queue$1.push(id2);
+        pump$1(gen);
       }, REFRESH_DEBOUNCE_MS)
     );
   }
@@ -51016,8 +51138,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   function ensureRoomDirectory(roomJID) {
     if (!roomJID || typeof roomJID !== "string") return Promise.resolve();
     if (dirState.get(roomJID) === "done") return Promise.resolve();
-    const running = dirInflight.get(roomJID);
-    if (running) return running;
+    const running2 = dirInflight.get(roomJID);
+    if (running2) return running2;
     if (dirCoolingDown(roomJID)) return Promise.resolve();
     const token2 = getToken$1();
     const chatName = toLocalPart(roomJID);
@@ -51074,7 +51196,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     inflight$1.clear();
     negative.clear();
     resetUserLookupRoute();
-    queue.length = 0;
+    queue$1.length = 0;
     activeWorkers = 0;
     insertBuffer = [];
     refreshTimers.forEach((t2) => clearTimeout(t2));
@@ -53585,17 +53707,17 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     // `Fn.BITS` and blinded `Fn.BITS + BLIND_BITS`). Callers must not reuse the same point with
     // incompatible `transform(...)` layouts and expect a separate cache entry.
     getWnafPrecomputes(W2, point2, bits, transform2) {
-      let entries = this.wnafPrecomputes.get(point2);
-      let comp = entries?.find((entry) => entry.W === W2 && entry.bits === bits);
+      let entries2 = this.wnafPrecomputes.get(point2);
+      let comp = entries2?.find((entry) => entry.W === W2 && entry.bits === bits);
       if (!comp) {
         comp = this.buildWnafTable(point2, W2, bits);
         if (typeof transform2 === "function")
           comp = { ...comp, comp: transform2(comp.comp) };
-        if (!entries) {
-          entries = [];
-          this.wnafPrecomputes.set(point2, entries);
+        if (!entries2) {
+          entries2 = [];
+          this.wnafPrecomputes.set(point2, entries2);
         }
-        entries.push(comp);
+        entries2.push(comp);
       }
       return comp;
     }
@@ -56874,6 +56996,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Incoming call",
     "call.noAnswer": "No answer",
     "call.missed": "Missed call",
+    "call.declined": "Declined",
     "call.durationSec": "{n} sec",
     "call.durationMin": "{n} min",
     "call.durationMinSec": "{m} min {s} sec",
@@ -56968,6 +57091,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "No internet connection",
     "translation.translating": "Translating\u2026",
     "translation.failed": "Could not translate",
+    "translation.machineNotice": "Machine translation \xB7 may contain errors",
     "translation.enableToggleLabel": "Translate my messages",
     "translation.enableToggleDisclaimer": "If translations were not enabled, only new messages sent from now on will be translated.",
     "translation.modeLabel": "Translation display",
@@ -57352,6 +57476,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Appel entrant",
     "call.noAnswer": "Pas de r\xE9ponse",
     "call.missed": "Appel manqu\xE9",
+    "call.declined": "Refus\xE9",
     "call.durationSec": "{n} s",
     "call.durationMin": "{n} min",
     "call.durationMinSec": "{m} min {s} s",
@@ -57446,6 +57571,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "Pas de connexion internet",
     "translation.translating": "Traduction\u2026",
     "translation.failed": "Traduction impossible",
+    "translation.machineNotice": "Traduction automatique \xB7 peut contenir des erreurs",
     "translation.enableToggleLabel": "Traduire mes messages",
     "translation.enableToggleDisclaimer": "Si les traductions n'\xE9taient pas activ\xE9es, seuls les nouveaux messages envoy\xE9s \xE0 partir de maintenant seront traduits.",
     "translation.modeLabel": "Affichage des traductions",
@@ -57830,6 +57956,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Llamada entrante",
     "call.noAnswer": "Sin respuesta",
     "call.missed": "Llamada perdida",
+    "call.declined": "Rechazada",
     "call.durationSec": "{n} s",
     "call.durationMin": "{n} min",
     "call.durationMinSec": "{m} min {s} s",
@@ -57924,6 +58051,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "Sin conexi\xF3n a internet",
     "translation.translating": "Traduciendo\u2026",
     "translation.failed": "No se pudo traducir",
+    "translation.machineNotice": "Traducci\xF3n autom\xE1tica \xB7 puede contener errores",
     "translation.enableToggleLabel": "Traducir mis mensajes",
     "translation.enableToggleDisclaimer": "Si las traducciones no estaban activadas, solo se traducir\xE1n los mensajes nuevos enviados a partir de ahora.",
     "translation.modeLabel": "Visualizaci\xF3n de traducciones",
@@ -58308,6 +58436,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Chamada recebida",
     "call.noAnswer": "Sem resposta",
     "call.missed": "Chamada perdida",
+    "call.declined": "Recusada",
     "call.durationSec": "{n} s",
     "call.durationMin": "{n} min",
     "call.durationMinSec": "{m} min {s} s",
@@ -58402,6 +58531,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "Sem liga\xE7\xE3o \xE0 internet",
     "translation.translating": "A traduzir\u2026",
     "translation.failed": "N\xE3o foi poss\xEDvel traduzir",
+    "translation.machineNotice": "Tradu\xE7\xE3o autom\xE1tica \xB7 pode conter erros",
     "translation.enableToggleLabel": "Traduzir minhas mensagens",
     "translation.enableToggleDisclaimer": "Se as tradu\xE7\xF5es n\xE3o estavam ativadas, apenas as novas mensagens enviadas a partir de agora ser\xE3o traduzidas.",
     "translation.modeLabel": "Exibi\xE7\xE3o de tradu\xE7\xF5es",
@@ -58786,6 +58916,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "Ap\xE8l antran",
     "call.noAnswer": "Pa gen repons",
     "call.missed": "Ap\xE8l ou rate",
+    "call.declined": "Refize",
     "call.durationSec": "{n} segond",
     "call.durationMin": "{n} minit",
     "call.durationMinSec": "{m} minit {s} segond",
@@ -58880,6 +59011,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "Pa gen koneksyon ent\xE8n\xE8t",
     "translation.translating": "Ap tradui\u2026",
     "translation.failed": "Pa t kapab tradui",
+    "translation.machineNotice": "Tradiksyon otomatik \xB7 ka gen er\xE8",
     "translation.enableToggleLabel": "Tradui mesaj mwen yo",
     "translation.enableToggleDisclaimer": "Si tradiksyon yo pa t aktive, se s\xE8lman nouvo mesaj ou voye apati kounye a ki pral tradui.",
     "translation.modeLabel": "Afichaj tradiksyon",
@@ -59264,6 +59396,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "call.incoming": "\u6765\u7535",
     "call.noAnswer": "\u65E0\u4EBA\u63A5\u542C",
     "call.missed": "\u672A\u63A5\u6765\u7535",
+    "call.declined": "\u5DF2\u62D2\u63A5",
     "call.durationSec": "{n} \u79D2",
     "call.durationMin": "{n} \u5206\u949F",
     "call.durationMinSec": "{m} \u5206 {s} \u79D2",
@@ -59358,6 +59491,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     "status.noInternet": "\u65E0\u7F51\u7EDC\u8FDE\u63A5",
     "translation.translating": "\u7FFB\u8BD1\u4E2D\u2026",
     "translation.failed": "\u65E0\u6CD5\u7FFB\u8BD1",
+    "translation.machineNotice": "\u673A\u5668\u7FFB\u8BD1 \xB7 \u53EF\u80FD\u6709\u8BEF",
     "translation.enableToggleLabel": "\u7FFB\u8BD1\u6211\u7684\u6D88\u606F",
     "translation.enableToggleDisclaimer": "\u5982\u679C\u4E4B\u524D\u672A\u542F\u7528\u7FFB\u8BD1\uFF0C\u53EA\u6709\u4ECE\u73B0\u5728\u5F00\u59CB\u53D1\u9001\u7684\u65B0\u6D88\u606F\u624D\u4F1A\u88AB\u7FFB\u8BD1\u3002",
     "translation.modeLabel": "\u7FFB\u8BD1\u663E\u793A\u65B9\u5F0F",
@@ -59936,6 +60070,47 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       return "unknown";
     }
   };
+  const transformArrayToObject = (array) => {
+    return array.reduce((acc, item) => {
+      acc[item.language] = item;
+      return acc;
+    }, {});
+  };
+  const TRANSLATE_NS = "ethora:translate";
+  const normalizeTranslations = (value) => Array.isArray(value) ? value.filter(
+    (item) => !!item && typeof item === "object" && typeof item.translatedText === "string" && typeof item.language === "string" && typeof item.languageName === "string"
+  ) : [];
+  const parseTranslationsValue = (value) => {
+    if (typeof value !== "string" || !value) return void 0;
+    let payload = {};
+    try {
+      payload = JSON.parse(value) || {};
+    } catch {
+      payload = {};
+    }
+    return transformArrayToObject(normalizeTranslations(payload.translates));
+  };
+  const UNSUPPORTED = /* @__PURE__ */ new Set(["service-unavailable", "feature-not-implemented"]);
+  const requestTranslation = async (roomJID, archiveId2, lang, client2, timeoutMs = 3e4) => {
+    try {
+      const res = await client2.iqCaller.request(
+        browserExports.xml(
+          "iq",
+          { type: "get", to: roomJID },
+          browserExports.xml("translation", { xmlns: TRANSLATE_NS, id: archiveId2, lang })
+        ),
+        timeoutMs
+      );
+      const translations = parseTranslationsValue(
+        res?.getChild("translation", TRANSLATE_NS)?.attrs?.value
+      );
+      return translations ? { status: "done", translations } : { status: "failed", condition: "bad-response" };
+    } catch (error2) {
+      const condition = error2?.condition;
+      if (condition && UNSUPPORTED.has(condition)) return { status: "unsupported" };
+      return { status: "failed", condition: condition || "timeout" };
+    }
+  };
   const leaveTheRoom = (roomJID, client2) => {
     if (!client2.jid) {
       throw new Error(
@@ -60091,6 +60266,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       throw new Error("Call response is missing callId");
     }
     const ttl = Number(d2.ttlSeconds);
+    const expiresAt = Number(d2.expiresAt);
     const livekitUrl = normalizeLivekitUrl(d2.livekitUrl);
     return {
       callId,
@@ -60099,7 +60275,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       group: typeof d2.group === "boolean" ? d2.group : null,
       livekitUrl,
       iceServers: mode2 === "p2p" ? normalizeIceServers(d2.iceServers) : [],
-      ttlSeconds: Number.isFinite(ttl) && ttl > 0 ? ttl : null
+      ttlSeconds: Number.isFinite(ttl) && ttl > 0 ? ttl : null,
+      expiresAt: Number.isFinite(expiresAt) && expiresAt > 0 ? expiresAt : null
     };
   };
   const DEFAULT_CALL_ROOM_TYPES = ["private", "group"];
@@ -60350,9 +60527,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     let timer = null;
     let firstQueuedAt = 0;
     let recheckTimer = null;
-    let unsupported = false;
+    let unsupported2 = false;
     let sessionKey2 = "";
-    let running = Promise.resolve();
+    let running2 = Promise.resolve();
     const state2 = () => {
       try {
         return getStore()?.getState();
@@ -60372,16 +60549,16 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       if (key === sessionKey2) return;
       sessionKey2 = key;
       clearQueue();
-      unsupported = false;
+      unsupported2 = false;
     };
-    const isEnabled = (current2) => !unsupported && current2?.chatSettingStore?.config?.disableSuspendedPeers !== true && Boolean(current2?.chatSettingStore?.user?.xmppUsername);
+    const isEnabled = (current2) => !unsupported2 && current2?.chatSettingStore?.config?.disableSuspendedPeers !== true && Boolean(current2?.chatSettingStore?.user?.xmppUsername);
     const flush2 = () => {
       if (timer) clearTimeout(timer);
       timer = null;
       firstQueuedAt = 0;
       const names = [...pending2];
       pending2.clear();
-      if (names.length === 0) return running;
+      if (names.length === 0) return running2;
       names.forEach((name2) => inFlight2.add(name2));
       const work = async () => {
         for (const batch of chunk(names, SUSPENDED_STATUS_MAX_BATCH)) {
@@ -60395,7 +60572,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
             batch.forEach((name2) => failedAt.delete(name2));
           } catch (error2) {
             if (UNSUPPORTED_STATUSES.has(statusOf$1(error2) ?? 0)) {
-              unsupported = true;
+              unsupported2 = true;
             }
             const at2 = now();
             batch.forEach((name2) => failedAt.set(name2, at2));
@@ -60404,8 +60581,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
           }
         }
       };
-      running = running.then(work, work);
-      return running;
+      running2 = running2.then(work, work);
+      return running2;
     };
     const schedule = () => {
       const at2 = now();
@@ -60457,10 +60634,10 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       watched.set(key, (watched.get(key) ?? 0) + 1);
       syncRecheckTimer();
       request([key]);
-      let done = false;
+      let done2 = false;
       return () => {
-        if (done) return;
-        done = true;
+        if (done2) return;
+        done2 = true;
         const count = (watched.get(key) ?? 1) - 1;
         if (count <= 0) watched.delete(key);
         else watched.set(key, count);
@@ -60478,9 +60655,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       watched.clear();
       if (recheckTimer) clearInterval(recheckTimer);
       recheckTimer = null;
-      unsupported = false;
+      unsupported2 = false;
       sessionKey2 = "";
-      running = Promise.resolve();
+      running2 = Promise.resolve();
     };
     return { request, watch, flush: flush2, recheck, markSuspended, reset };
   };
@@ -61124,6 +61301,10 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     }
     return attachScheduledCallMeta(message);
   };
+  const isCallOutcomeFlag = (value) => {
+    const normalized = String(value ?? "").trim().toLowerCase();
+    return normalized === "true" || normalized === "1";
+  };
   const isCallLogMessage = (message) => {
     const type = String(message?.type || "").toLowerCase();
     return type === "call-state";
@@ -61132,7 +61313,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     if (!attrs) return false;
     const hasCaller = !!String(attrs.callerXmppUsername || "").trim();
     const hasDuration = attrs.durationMs !== void 0 && attrs.durationMs !== null && attrs.durationMs !== "";
-    return hasCaller || hasDuration;
+    const callId = String(attrs.callId || attrs.callid || "").trim();
+    return hasCaller || hasDuration || !!callId && (isCallOutcomeFlag(attrs.missed) || isCallOutcomeFlag(attrs.declined));
   };
   const formatCallDuration = (ms) => {
     const totalSeconds = Math.max(0, Math.round(ms / 1e3));
@@ -61150,17 +61332,17 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const isOutgoing = !!callerLocal && callerLocal === selfLocal;
     const durationMs = Number(raw.durationMs || 0);
     const kind = String(raw.kind || "").toLowerCase() === "audio" ? "audio" : "video";
-    let body;
-    if (durationMs > 0) {
-      body = `${isOutgoing ? "Outgoing" : "Incoming"} call \xB7 ${formatCallDuration(durationMs)}`;
-    } else {
-      body = isOutgoing ? "No answer" : "Missed call";
-    }
+    const outcome = isCallOutcomeFlag(raw.declined) ? "declined" : isCallOutcomeFlag(raw.missed) ? "missed" : void 0;
+    const missed = outcome === "missed" || outcome === void 0 && raw.missed == null && durationMs === 0;
+    let body = `${isOutgoing ? "Outgoing" : "Incoming"} call \xB7 ${formatCallDuration(durationMs)}`;
+    if (outcome === "declined") body = "Declined";
+    if (missed) body = isOutgoing ? "No answer" : "Missed call";
     const callLog = {
       callId: String(raw.callId || raw.callid || "").trim(),
       direction: isOutgoing ? "outgoing" : "incoming",
       durationMs,
-      missed: durationMs === 0,
+      missed,
+      ...outcome ? { outcome } : {},
       kind
     };
     return {
@@ -61173,7 +61355,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   };
   const formatCallLogLabel = (callLog, t2, fallbackBody = "") => {
     if (!callLog) return fallbackBody;
-    if (!callLog.durationMs || callLog.durationMs <= 0) {
+    if (callLog.outcome === "declined") return t2("call.declined");
+    if (callLog.missed ?? callLog.durationMs <= 0) {
       return callLog.direction === "outgoing" ? t2("call.noAnswer") : t2("call.missed");
     }
     const totalSeconds = Math.max(0, Math.round(callLog.durationMs / 1e3));
@@ -61182,26 +61365,6 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const duration = totalSeconds < 60 ? t2("call.durationSec", { n: totalSeconds }) : seconds === 0 ? t2("call.durationMin", { n: minutes }) : t2("call.durationMinSec", { m: minutes, s: seconds });
     const direction = callLog.direction === "outgoing" ? t2("call.outgoing") : t2("call.incoming");
     return `${direction} \xB7 ${duration}`;
-  };
-  const transformArrayToObject = (array) => {
-    return array.reduce((acc, item) => {
-      acc[item.language] = item;
-      return acc;
-    }, {});
-  };
-  const TRANSLATE_NS = "ethora:translate";
-  const normalizeTranslations = (value) => Array.isArray(value) ? value.filter(
-    (item) => !!item && typeof item === "object" && typeof item.translatedText === "string" && typeof item.language === "string" && typeof item.languageName === "string"
-  ) : [];
-  const parseTranslationsValue = (value) => {
-    if (typeof value !== "string" || !value) return void 0;
-    let payload = {};
-    try {
-      payload = JSON.parse(value) || {};
-    } catch {
-      payload = {};
-    }
-    return transformArrayToObject(normalizeTranslations(payload.translates));
   };
   const isNonEmptyString = (value) => typeof value === "string" && value.trim() !== "";
   const parseQuickReplies = (rawValue) => {
@@ -61829,6 +61992,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   const scheduleAckCatchup = (client2, roomJID, messageId, onSettled) => setTimeout(() => {
     onSettled?.();
     if (hasEchoLanded(roomJID, messageId)) return;
+    client2.probeConnection?.();
     client2.presenceInRoomStanza(roomJID, 0, 1200, true).catch(() => {
     }).finally(() => {
       if (hasEchoLanded(roomJID, messageId)) return;
@@ -63310,73 +63474,6 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     if (signal.fromLocal === self2) return;
     p2pInbox.receive(signal);
   };
-  const pick = (data, keys2) => {
-    for (const k2 of keys2) {
-      const v2 = data?.[k2];
-      if (v2 !== void 0 && v2 !== null && String(v2).trim() !== "") {
-        return String(v2).trim();
-      }
-    }
-    return "";
-  };
-  const isCallPush = (data) => {
-    if (!data) return false;
-    const marker = pick(data, [
-      "type",
-      "pushType",
-      "category",
-      "messageType",
-      "event"
-    ]).toLowerCase();
-    if (marker === "call" || marker === "incoming-call" || marker === "call-token" || marker === "call-invite") {
-      return true;
-    }
-    const callId = pick(data, ["callId", "callid", "callID"]);
-    const hasCallField = !!pick(data, ["callToken", "livekitToken"]) || !!pick(data, ["callKind"]) || pick(data, ["kind"]).toLowerCase() === "audio" || pick(data, ["kind"]).toLowerCase() === "video";
-    return !!callId && hasCallField;
-  };
-  const parseCallPush = (data) => {
-    const d2 = data || {};
-    const roomRef = pick(d2, ["callRoom", "room", "roomJid", "jid", "chatId"]) || null;
-    const roomBareName = roomRef ? roomRef.split("@")[0] || roomRef : null;
-    const kindRaw = pick(d2, ["callKind", "kind"]).toLowerCase();
-    return {
-      callId: pick(d2, ["callId", "callid", "callID"]) || null,
-      token: pick(d2, ["callToken", "livekitToken", "token"]) || null,
-      // The server defaults a push without `kind` to audio, so the client does
-      // too; anything but an explicit "video" is an audio call.
-      kind: kindRaw === "video" ? "video" : "audio",
-      roomBareName,
-      roomRef,
-      callerName: pick(d2, ["callerName", "callerDisplayName", "senderName", "title"]) || null,
-      callerXmppUsername: pick(d2, ["callerXmppUsername", "callerUsername", "userJid", "senderJid"]).split("@")[0] || null,
-      isGroup: ["true", "1"].includes(pick(d2, ["group", "isGroup"]).toLowerCase())
-    };
-  };
-  const decodeJwtPayload = (token2) => {
-    if (!token2 || typeof token2 !== "string") return null;
-    const parts = token2.split(".");
-    if (parts.length < 2) return null;
-    try {
-      const b64 = parts[1].replace(/-/g, "+").replace(/_/g, "/");
-      const padded = b64 + "=".repeat((4 - b64.length % 4) % 4);
-      const decoded = typeof atob === "function" ? atob(padded) : Buffer.from(padded, "base64").toString("binary");
-      const parsed = JSON.parse(decoded);
-      return parsed && typeof parsed === "object" ? parsed : null;
-    } catch {
-      return null;
-    }
-  };
-  const jwtExpiresAtMs = (token2) => {
-    const exp = Number(decodeJwtPayload(token2)?.exp);
-    return Number.isFinite(exp) && exp > 0 ? exp * 1e3 : null;
-  };
-  const CALL_TOKEN_MIN_REMAINING_MS = 3e3;
-  const getCallPushFreshness = (data, now = Date.now()) => {
-    const expiresAt = jwtExpiresAtMs(parseCallPush(data).token);
-    if (expiresAt === null) return { fresh: true, expiresAt: null };
-    return { fresh: expiresAt - now >= CALL_TOKEN_MIN_REMAINING_MS, expiresAt };
-  };
   const HANDLED_CALLS_TTL_MS = 2 * 6e4;
   const HANDLED_CALLS_STORAGE_KEY = "@ethora/chat-component:handledCalls";
   const memory = /* @__PURE__ */ new Map();
@@ -63391,12 +63488,12 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
       return {};
     }
   };
-  const writeStored = (entries) => {
+  const writeStored = (entries2) => {
     try {
       if (typeof window === "undefined" || !window.localStorage) return;
       window.localStorage.setItem(
         HANDLED_CALLS_STORAGE_KEY,
-        JSON.stringify(entries)
+        JSON.stringify(entries2)
       );
     } catch {
     }
@@ -63404,12 +63501,12 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
   const markCallHandled = (key, now = Date.now()) => {
     if (!trackable(key)) return;
     memory.set(key, now);
-    const entries = readStored();
-    Object.keys(entries).forEach((k2) => {
-      if (!(now - Number(entries[k2]) <= HANDLED_CALLS_TTL_MS)) delete entries[k2];
+    const entries2 = readStored();
+    Object.keys(entries2).forEach((k2) => {
+      if (!(now - Number(entries2[k2]) <= HANDLED_CALLS_TTL_MS)) delete entries2[k2];
     });
-    entries[key] = now;
-    writeStored(entries);
+    entries2[key] = now;
+    writeStored(entries2);
   };
   const isCallHandled = (key, now = Date.now()) => {
     if (!trackable(key)) return false;
@@ -63570,6 +63667,9 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const text2 = String(value ?? "").trim().toLowerCase();
     return text2 === "true" || text2 === "1";
   };
+  const isMissedCallState = (attrs) => isTrueishAttr(attrs?.missed) || [attrs?.state || attrs?.event, attrs?.reason].some(
+    (value) => String(value || "").trim().toLowerCase() === "missed"
+  );
   const lookupUserName = (xmppUsername) => {
     if (!xmppUsername) return "";
     const usersSet = store.getState().rooms.usersSet || {};
@@ -63631,11 +63731,10 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     if (!match2) return null;
     return Number(match2.slice(0, 13));
   };
-  const isFreshCallToken = (stanza) => {
+  const getFreshCallTokenTimestamp = (stanza) => {
     const stanzaId = stanza.getChild("stanza-id")?.attrs?.id;
     const createdTs = extractNumericTimestamp(stanzaId);
-    if (!createdTs) return false;
-    return Math.abs(Date.now() - createdTs) <= MAX_CALL_TOKEN_AGE_MS;
+    return createdTs && Math.abs(Date.now() - createdTs) <= MAX_CALL_TOKEN_AGE_MS ? createdTs : null;
   };
   const resolveRoomByStanzaRoom = (roomAttr) => {
     const rooms = store.getState().rooms.rooms || {};
@@ -63676,9 +63775,16 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
     const roomMatches = !!stanzaRoomAttr && (currentCall.roomJid === stanzaRoomAttr || currentCall.roomName === stanzaRoomAttr || currentCall.roomBareName === stanzaRoomAttr || (currentCall.roomJid || "").split("@")[0] === stanzaRoomAttr);
     const callIdMatches = !!stanzaCallId && !!currentCall.callId && currentCall.callId === stanzaCallId;
     const callIdConflicts = !!stanzaCallId && !!currentCall.callId && currentCall.callId !== stanzaCallId;
-    const isTerminalState = state2 === "ended" || state2 === "declined" || state2 === "cancelled" || state2 === "canceled" || state2 === "timeout" || state2 === "rejected";
+    const awaitingOutgoingCallId = currentCall.direction === "outgoing" && currentCall.phase === "requesting" && !currentCall.callId;
+    const matchesActiveCall = callIdMatches || roomMatches && !callIdConflicts && !awaitingOutgoingCallId;
+    const isMissed = isMissedCallState(data.attrs);
+    const isTerminalState = isMissed || state2 === "ended" || state2 === "declined" || state2 === "cancelled" || state2 === "canceled" || state2 === "timeout" || state2 === "rejected";
     const isServerCallLog = !state2 && callStateHasLogData(data.attrs || {});
-    if ((callIdMatches || roomMatches && !callIdConflicts) && (isTerminalState || isServerCallLog)) {
+    if (matchesActiveCall && (isTerminalState || isServerCallLog)) {
+      if (isMissed && currentCall.direction === "outgoing") {
+        store.dispatch(setCallError(CALL_NO_ANSWER_MESSAGE));
+        return;
+      }
       store.dispatch(endCall());
     }
   };
@@ -63702,7 +63808,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         } catch {
         }
         const fromRoom = String(stanza.attrs?.from || "").split("/")[0].split("@")[0].trim();
-        const declinedInGroup = String(data.attrs?.state || "").toLowerCase() === "declined" && isTrueishAttr(data.attrs?.group);
+        const declinedInGroup = String(data.attrs?.state || "").toLowerCase() === "declined" && isTrueishAttr(data.attrs?.group) && !isMissedCallState(data.attrs);
         if (!declinedInGroup) {
           handleCallStateData(data, fromRoom);
         }
@@ -63732,7 +63838,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         return true;
       }
       if (dataType === "call-state-declined") {
-        if (isTrueishAttr(data.attrs?.group)) {
+        if (isTrueishAttr(data.attrs?.group) && !isMissedCallState(data.attrs)) {
           ethoraLogger.log("[call] group member declined", {
             by: data.attrs?.by,
             callId: data.attrs?.callId
@@ -63753,11 +63859,16 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         if (videoCallsConfig?.enabled !== true) {
           return true;
         }
-        if (!isFreshCallToken(inner)) {
+        const tokenIssuedAt = getFreshCallTokenTimestamp(inner);
+        if (tokenIssuedAt === null) {
           return true;
         }
         const attrs = parseCallTokenAttrs(data.attrs);
-        if ((attrs.livekitUrl || attrs.iceServers || attrs.callerName || attrs.caller) && !isSystemAccountSender(inner.attrs?.from, sessionXmppDomain())) {
+        const isTrustedTokenSender = isSystemAccountSender(
+          inner.attrs?.from,
+          sessionXmppDomain()
+        );
+        if (!isTrustedTokenSender && (attrs.livekitUrl || attrs.iceServers || attrs.callerName || attrs.caller)) {
           ethoraLogger.log(
             "[call] ignoring livekitUrl/ice/callerName/caller on a call-token not sent by the system account",
             { from: inner.attrs?.from }
@@ -63798,7 +63909,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
           }
         }
         const roomJid = resolvedRoom?.jid || (stanzaRoom.includes("@") ? stanzaRoom : "");
-        const jwtPayload = isP2P ? null : decodeJwtPayload(token2);
+        const jwtPayload = isP2P ? null : decodeJwtPayload$1(token2);
         const jwtName = group ? "" : safeCallName(extractCallerDisplayName(jwtPayload)) || "";
         const resolvedTitle = String(resolvedRoom?.name || "").trim();
         const titleLooksBad = !resolvedTitle || ["deleted", "deleted user", "unknown", "null"].includes(
@@ -63811,7 +63922,10 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
         if (!roomJid) return true;
         const callId = extractCallId(data, jwtPayload);
         if (isP2P && !callId) return true;
-        if (isP2P && isCallHandled(callNotificationKey(callId, stanzaRoom))) {
+        const expiresAtAttr = Number(data.attrs?.expiresAt);
+        const ringExpiresAt = isTrustedTokenSender && Number.isFinite(expiresAtAttr) && expiresAtAttr > 0 ? expiresAtAttr : null;
+        const answerUntil = (ringExpiresAt ?? tokenIssuedAt + CALL_RING_TIMEOUT_MS) - CALL_ANSWER_BUFFER_MS;
+        if (isP2P && (answerUntil <= Date.now() || isCallHandled(callNotificationKey(callId, stanzaRoom)))) {
           return true;
         }
         const callState = store.getState().call;
@@ -63852,7 +63966,8 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
               roomJid,
               token: token2,
               callId: callId || null,
-              livekitUrl: attrs.livekitUrl
+              livekitUrl: attrs.livekitUrl,
+              ringExpiresAt
             })
           );
           return true;
@@ -63866,6 +63981,7 @@ Take a look at the reducer(s) handling this action type: ${action.type}.
             roomName: incomingRoomName,
             roomBareName: stanzaRoom,
             token: token2,
+            answerUntil,
             kind,
             callId: callId || null,
             peerXmppUsername: peerXmppUsername || null,
@@ -64646,6 +64762,8 @@ ${messageId}`;
     maxReconnectAttempts = 5;
     reconnectDelay = 2e3;
     reconnecting = false;
+    connectingSince = 0;
+    static CONNECTING_STUCK_MS = 2e4;
     reconnectPromise = null;
     presencesReady = false;
     // True once the first wave of the background join sweep (the active room
@@ -65013,12 +65131,22 @@ ${messageId}`;
           ethoraLogger.log("[XMPP] failed to stop @xmpp/reconnect plugin", error2);
         }
         this.attachEventListeners();
+        const startedClient = this.client;
         this.client.start().catch((error2) => {
           console.error("Error starting client:", error2);
+          void Promise.resolve(this.reconnectPromise).then(() => {
+            if (this.client !== startedClient || this.intentionalLogout) return;
+            if (this.status !== "auth_failed") this.status = "error";
+            this.scheduleReconnect("start-failed");
+          });
         });
         this.logStep("initializeClient:started");
       } catch (error2) {
         console.error("Error initializing client:", error2);
+        if (!this.intentionalLogout) {
+          this.status = "error";
+          setTimeout(() => this.scheduleReconnect("init-failed"), 0);
+        }
       }
     }
     async disconnect(options) {
@@ -65038,6 +65166,7 @@ ${messageId}`;
           if (typeof window !== "undefined") {
             window.removeEventListener("online", this.onBrowserOnline);
             window.removeEventListener("offline", this.onBrowserOffline);
+            document.removeEventListener("visibilitychange", this.onVisible);
           }
         } catch {
         }
@@ -65064,7 +65193,11 @@ ${messageId}`;
           this.client.once && this.client.once("offline", cleanup);
           setTimeout(cleanup, 2e3);
         });
-        await this.client.stop();
+        await Promise.race([
+          this.client.stop().catch(() => {
+          }),
+          new Promise((resolve2) => setTimeout(resolve2, 3e3))
+        ]);
         this.client = null;
         this.sweepEpoch += 1;
         this.clearSweepRetry();
@@ -65076,6 +65209,17 @@ ${messageId}`;
         this.roomPresenceBlockedUntil.clear();
         this.clearMamRegistry();
         this.clearHistoryQueue();
+        this.sendAllPresencesInFlight = null;
+        this.sendIsActiveById.clear();
+        try {
+          this.currentSendCancel?.();
+        } catch {
+        }
+        this.currentSendCancel = null;
+        this.processingQueue = false;
+        this.currentlyProcessingQueueId = null;
+        this.pingInFlight = false;
+        this.lastPingId = null;
         ethoraLogger.log("Client disconnected");
       } catch (error2) {
         console.error("Error disconnecting client:", error2);
@@ -65126,6 +65270,9 @@ ${messageId}`;
         this.recoveryRoomJid = null;
         this.logStep("event:disconnect");
         if (this.pingInterval) clearInterval(this.pingInterval);
+        if (this.pingTimeout) clearTimeout(this.pingTimeout);
+        this.pingInFlight = false;
+        this.lastPingId = null;
         if (this.authFailureDetected) {
           void this.recoverFromAuthFailure("event:disconnect").then(
             (recovered) => {
@@ -65212,6 +65359,7 @@ ${messageId}`;
       this.client.on("connecting", () => {
         ethoraLogger.log("Client is connecting...");
         this.status = "connecting";
+        this.connectingSince = Date.now();
         this.logStep("event:connecting");
       });
       this.client.on("error", (error2) => {
@@ -65260,6 +65408,7 @@ ${messageId}`;
         if (typeof window !== "undefined") {
           window.addEventListener("online", this.onBrowserOnline);
           window.addEventListener("offline", this.onBrowserOffline);
+          document.addEventListener("visibilitychange", this.onVisible);
         }
       } catch {
       }
@@ -65267,38 +65416,43 @@ ${messageId}`;
     scheduleAdaptivePing() {
       if (this.idlePingTimeout) clearTimeout(this.idlePingTimeout);
       const idleTime = this.idleThresholdMs;
-      const pongWait = Math.max(this.pongTimeoutMs, 4e3);
       this.idlePingTimeout = setTimeout(() => {
         if (this.status !== "online" || this.pingInFlight) return;
         if (Date.now() - this.lastActivityTs < this.idleThresholdMs) {
           this.scheduleAdaptivePing();
           return;
         }
-        this.pingInFlight = true;
-        const pingId = sendPing(this.client, this.host);
-        this.lastPingId = pingId;
-        let pongReceived = false;
-        const pongListener = (stanza) => {
-          if (isPong(stanza, pingId)) {
-            pongReceived = true;
-            if (this.pingTimeout) clearTimeout(this.pingTimeout);
-            this.client.removeListener("stanza", pongListener);
-            this.lastPingId = null;
-            this.pingInFlight = false;
-            this.markActivity();
-          }
-        };
-        this.client.on("stanza", pongListener);
-        this.pingTimeout = setTimeout(async () => {
-          if (!pongReceived) {
-            this.client.removeListener("stanza", pongListener);
-            this.lastPingId = null;
-            this.pingInFlight = false;
-            console.warn("Ping timeout, scheduling reconnect...");
-            this.scheduleReconnect("ping-timeout");
-          }
-        }, pongWait);
+        this.sendLivenessPing();
       }, idleTime);
+    }
+    sendLivenessPing() {
+      const pongWait = Math.max(this.pongTimeoutMs, 4e3);
+      this.pingInFlight = true;
+      const pingClient = this.client;
+      const pingId = sendPing(pingClient, this.host);
+      this.lastPingId = pingId;
+      let pongReceived = false;
+      const pongListener = (stanza) => {
+        if (isPong(stanza, pingId)) {
+          pongReceived = true;
+          if (this.pingTimeout) clearTimeout(this.pingTimeout);
+          pingClient.removeListener("stanza", pongListener);
+          this.lastPingId = null;
+          this.pingInFlight = false;
+          this.markActivity();
+        }
+      };
+      pingClient.on("stanza", pongListener);
+      this.pingTimeout = setTimeout(() => {
+        if (this.client !== pingClient) return;
+        if (!pongReceived) {
+          pingClient.removeListener("stanza", pongListener);
+          this.lastPingId = null;
+          this.pingInFlight = false;
+          console.warn("Ping timeout, scheduling reconnect...");
+          this.handlePingTimeout();
+        }
+      }, pongWait);
     }
     startAdaptivePing() {
       if (this.idlePingTimeout) {
@@ -65311,12 +65465,14 @@ ${messageId}`;
             return;
           }
           this.pingInFlight = true;
+          const firstPingClient = this.client;
           const pingId = sendPing(this.client, this.host);
           this.lastPingId = pingId;
           const pongWait = Math.max(this.pongTimeoutMs, 4e3);
           this.pingTimeout = setTimeout(() => {
-            this.handlePingTimeout();
+            if (this.client !== firstPingClient) return;
             this.pingInFlight = false;
+            this.handlePingTimeout();
           }, pongWait);
           const pongListener = (stanza) => {
             if (isPong(stanza, pingId)) {
@@ -65491,6 +65647,10 @@ ${messageId}`;
         try {
           this.logStep("reconnect:start");
           await this.disconnect();
+          if (this.intentionalLogout) {
+            this.logStep("reconnect:aborted-intentional-logout");
+            return;
+          }
           await this.initializeClient();
         } finally {
           this.reconnecting = false;
@@ -66457,6 +66617,38 @@ ${messageId}`;
         this.scheduleReconnect("browser:online");
       }
     };
+    // A background tab can sit on a half-open socket for hours (timers are
+    // throttled, no 'disconnect' fires). On return, lift the attempts cap and
+    // either reconnect or probe the socket right away.
+    onVisible = () => {
+      if (this.intentionalLogout) return;
+      if (document.visibilityState !== "visible") return;
+      this.logStep("browser:visible");
+      this.retryNow();
+      if (this.status === "online" && !this.pingInFlight && Date.now() - this.lastActivityTs >= this.idleThresholdMs) {
+        this.sendLivenessPing();
+      }
+    };
+    /** Sends one liveness ping now; a missing pong triggers the reconnect. */
+    probeConnection() {
+      if (this.status !== "online" || this.pingInFlight || !this.client) return;
+      this.sendLivenessPing();
+    }
+    /** True once automatic reconnects hit the attempts cap and stopped. */
+    get reconnectGaveUp() {
+      return this.pausedDueToOfflineCap;
+    }
+    /** Lifts the attempts cap and reconnects now if not online. */
+    retryNow() {
+      this.offlineReconnectAttempts = 0;
+      this.pausedDueToOfflineCap = false;
+      if (this.status === "online" || this.reconnecting) return;
+      if (this.status === "connecting" && Date.now() - this.connectingSince < XmppClient.CONNECTING_STUCK_MS) {
+        return;
+      }
+      if (this.status === "connecting") this.status = "offline";
+      this.scheduleReconnect("retry-now");
+    }
     onBrowserOffline = () => {
       this.logStep("browser:offline");
       if (this.reconnectTimer) {
@@ -66698,10 +66890,10 @@ ${messageId}`;
     // resolves as aborted, so its in-flight keys are released.
     guardHistoryRequest(request, chatJID, before, source) {
       return new Promise((resolve2) => {
-        let done = false;
+        let done2 = false;
         const timer = source === "background" ? null : setTimeout(() => {
-          if (done) return;
-          done = true;
+          if (done2) return;
+          done2 = true;
           console.warn(
             `[XMPP] history_request_watchdog room=${chatJID} before=${String(before || "")}`
           );
@@ -66719,14 +66911,14 @@ ${messageId}`;
         }, XmppClient.HISTORY_WATCHDOG_MS);
         request.then(
           (messages) => {
-            if (done) return;
-            done = true;
+            if (done2) return;
+            done2 = true;
             if (timer) clearTimeout(timer);
             resolve2({ messages, aborted: false });
           },
           () => {
-            if (done) return;
-            done = true;
+            if (done2) return;
+            done2 = true;
             if (timer) clearTimeout(timer);
             resolve2({ messages: void 0, aborted: false });
           }
@@ -66787,6 +66979,11 @@ ${messageId}`;
     getRoomAccessStanza = (roomJID, timeoutMs) => this.wrapWithConnectionCheck(() => getRoomAccess(roomJID, this.client, timeoutMs)).catch(
       () => "unknown"
     );
+    // mod_translate's on_demand mode: one message, one language. Never
+    // rejects: a connection problem reads as a failed request.
+    requestTranslationStanza = (roomJID, archiveId2, lang) => this.wrapWithConnectionCheck(
+      () => requestTranslation(roomJID, archiveId2, lang, this.client)
+    ).catch(() => ({ status: "failed", condition: "not-connected" }));
     getRoomMembersStanza = (roomJID) => {
       this.wrapWithConnectionCheck(async () => {
         getRoomMembers(roomJID, this.client);
@@ -67100,6 +67297,7 @@ ${messageId}`;
     }
     handlePingTimeout() {
       console.warn("No pong received, forcing reconnect...");
+      if (this.status === "online") this.status = "offline";
       this.scheduleReconnect("ping-timeout");
     }
     /**
@@ -67202,7 +67400,7 @@ ${messageId}`;
         this.logStep(`scheduleReconnect:skip-account-blocked:${reason}`);
         return;
       }
-      if (this.reconnectTimer) return;
+      if (this.reconnectTimer || this.reconnecting) return;
       if (!this.isBrowserOnline()) {
         this.logStep(`scheduleReconnect:skip-offline:${reason}`);
         return;
@@ -67221,7 +67419,11 @@ ${messageId}`;
       this.logStep(`scheduleReconnect:${reason}:in:${delay2}`);
       this.reconnectTimer = setTimeout(async () => {
         this.reconnectTimer = null;
-        if (!this.isBrowserOnline() || this.pausedDueToOfflineCap) {
+        if (!this.isBrowserOnline() || this.pausedDueToOfflineCap || this.status === "online") {
+          return;
+        }
+        if (this.status === "connecting" && Date.now() - this.connectingSince < XmppClient.CONNECTING_STUCK_MS) {
+          this.scheduleReconnect("connecting-wait");
           return;
         }
         this.offlineReconnectAttempts += 1;
@@ -67866,7 +68068,7 @@ ${messageId}`;
       return ok2;
     });
   };
-  const RING_TIMEOUT_MS = 45e3;
+  const RING_TIMEOUT_MS = CALL_RING_TIMEOUT_MS - CALL_ANSWER_BUFFER_MS;
   const RECENT_TTL_MS = 5 * 6e4;
   const DECLINE_DEDUPE_MS = 1e4;
   const raisedFromPush = /* @__PURE__ */ new Map();
@@ -67886,15 +68088,19 @@ ${messageId}`;
   };
   let pendingCallPush = null;
   const holdCallPush = (data, answer, swShows = false) => {
+    if (pendingCallPush?.answer && !answer) {
+      const callId = parseCallPush(data).callId;
+      if (callId && parseCallPush(pendingCallPush.data).callId === callId) return;
+    }
     pendingCallPush = { data, answer, heldAt: Date.now(), swShows };
   };
   const takePendingCallPush = (now = Date.now()) => {
     const held = pendingCallPush;
     pendingCallPush = null;
     if (!held) return null;
-    const { fresh, expiresAt } = getCallPushFreshness(held.data, now);
+    const { fresh, answerUntil } = getCallPushFreshness(held.data, now);
     if (!fresh) return null;
-    if (expiresAt === null && now - held.heldAt > RING_TIMEOUT_MS) return null;
+    if (answerUntil === null && now - held.heldAt >= RING_TIMEOUT_MS) return null;
     return held;
   };
   const dropPendingCallPush = (callId) => {
@@ -67935,8 +68141,10 @@ ${messageId}`;
   const raiseIncomingCallFromPush = (ctx, data, options = {}) => {
     const parsed = parseCallPush(data);
     const answer = options.answer === true;
-    if (!getCallPushFreshness(data).fresh) return "expired";
-    if (!parsed.token) return "no-token";
+    const { fresh, answerUntil } = getCallPushFreshness(data);
+    if (!fresh) return "expired";
+    const canAnswer = parsed.mode === "p2p" ? Boolean(parsed.callId && parsed.callerXmppUsername && parsed.roomRef) : Boolean(parsed.token);
+    if (!canAnswer) return "no-token";
     const callKey = callNotificationKey(parsed.callId, parsed.roomRef);
     if (isCallHandled(callKey)) {
       const current2 = ctx.getState()?.call;
@@ -67952,6 +68160,9 @@ ${messageId}`;
       holdCallPush(data, answer, options.swShows === true);
       return "held";
     }
+    const selfLocal = selfLocalOf(ctx.getState());
+    const recipient = String(data.userJid || "").split("@")[0].trim().toLowerCase();
+    if (recipient && recipient !== selfLocal.toLowerCase()) return "handled";
     const roomJid = ctx.normalizeRoomJid(parsed.roomRef || "");
     ctx.dispatch(
       setIncomingCallToken({
@@ -67960,10 +68171,14 @@ ${messageId}`;
         // name (the call slice also refuses those for roomName).
         roomName: safeCallName(parsed.callerName) || parsed.roomBareName,
         roomBareName: parsed.roomBareName,
-        token: parsed.token,
+        token: parsed.token || "",
+        mode: parsed.mode,
+        answerUntil: answerUntil ?? Date.now() + RING_TIMEOUT_MS,
         kind: parsed.kind,
         callId: parsed.callId,
-        peerXmppUsername: derivePeer(parsed, selfLocalOf(ctx.getState())),
+        peerXmppUsername: derivePeer(parsed, selfLocal),
+        callerName: parsed.callerName,
+        callerXmppUsername: parsed.callerXmppUsername,
         isGroup: parsed.isGroup
       })
     );
@@ -67975,6 +68190,7 @@ ${messageId}`;
     }
     if (answer) {
       ctx.dispatch(acceptIncomingCall());
+      if (ctx.getState().call.phase !== "connecting") return "expired";
       rememberCallDecision(callKey);
       broadcastCallOutcome(callKey, "accepted");
       return "accepted";
@@ -70907,6 +71123,15 @@ ${messageId}`;
     });
     return null;
   };
+  const scheduleInitBeforeLoadAbort = (run) => {
+    const ticket = ++run.abortTicket;
+    void Promise.resolve().then(() => {
+      if (run.abortTicket === ticket) run.controller.abort();
+    });
+  };
+  const cancelInitBeforeLoadAbort = (run) => {
+    run.abortTicket += 1;
+  };
   const XmppProvider = ({
     children: children2,
     config,
@@ -70919,7 +71144,9 @@ ${messageId}`;
     const [reconnectAttempts, setReconnectAttempts] = reactExports.useState(0);
     const initializingRef = reactExports.useRef(null);
     const completedInitBeforeLoadKeyRef = reactExports.useRef(null);
-    const inFlightInitBeforeLoadKeyRef = reactExports.useRef(null);
+    const inFlightInitBeforeLoadRef = reactExports.useRef(
+      null
+    );
     const resetProviderState = reactExports.useCallback(() => {
       setClient(null);
       setGlobalXmppClient(null);
@@ -71125,11 +71352,24 @@ ${messageId}`;
         ethoraLogger.log("[initBeforeLoad] skipped:bootstrap_key_completed");
         return;
       }
-      if (inFlightInitBeforeLoadKeyRef.current === bootstrapKey) {
-        ethoraLogger.log("[initBeforeLoad] skipped:bootstrap_key_inflight");
+      const inFlight2 = inFlightInitBeforeLoadRef.current;
+      if (inFlight2 && inFlight2.key !== bootstrapKey) {
+        ethoraLogger.log("[initBeforeLoad] skipped:bootstrap_promise_busy");
         return;
       }
+      if (inFlight2 && !inFlight2.controller.signal.aborted) {
+        ethoraLogger.log("[initBeforeLoad] kept:bootstrap_key_inflight");
+        cancelInitBeforeLoadAbort(inFlight2);
+        return () => {
+          scheduleInitBeforeLoadAbort(inFlight2);
+        };
+      }
       const abortController = new AbortController();
+      const run = {
+        key: bootstrapKey,
+        controller: abortController,
+        abortTicket: 0
+      };
       const runInitBeforeLoad = async () => {
         setProviderBootstrapStatus("running");
         let completedSuccessfully = false;
@@ -71203,21 +71443,17 @@ ${messageId}`;
           completedInitBeforeLoadKeyRef.current = bootstrapKey;
         }
       };
-      if (!inFlightInitBeforeLoadKeyRef.current) {
-        inFlightInitBeforeLoadKeyRef.current = bootstrapKey;
-        runInitBeforeLoad().catch((error2) => {
-          console.warn("[initBeforeLoad] bootstrap failed", error2);
-          setProviderBootstrapStatus("failed");
-        }).finally(() => {
-          if (inFlightInitBeforeLoadKeyRef.current === bootstrapKey) {
-            inFlightInitBeforeLoadKeyRef.current = null;
-          }
-        });
-      } else {
-        ethoraLogger.log("[initBeforeLoad] skipped:bootstrap_promise_busy");
-      }
+      inFlightInitBeforeLoadRef.current = run;
+      runInitBeforeLoad().catch((error2) => {
+        console.warn("[initBeforeLoad] bootstrap failed", error2);
+        setProviderBootstrapStatus("failed");
+      }).finally(() => {
+        if (inFlightInitBeforeLoadRef.current === run) {
+          inFlightInitBeforeLoadRef.current = null;
+        }
+      });
       return () => {
-        abortController.abort();
+        scheduleInitBeforeLoadAbort(run);
       };
     }, [
       config?.initBeforeLoad,
@@ -72637,7 +72873,7 @@ ${messageId}`;
   const MAX_ENTRIES = 500;
   const FAILED_TTL_MS$1 = 6e4;
   const loaded = /* @__PURE__ */ new Map();
-  const failed = /* @__PURE__ */ new Map();
+  const failed$1 = /* @__PURE__ */ new Map();
   const trim = (map2) => {
     while (map2.size > MAX_ENTRIES) {
       const oldest = map2.keys().next().value;
@@ -72656,7 +72892,7 @@ ${messageId}`;
   };
   const markAvatarLoaded = (url) => {
     if (!url || url.startsWith("blob:") || url.startsWith("data:")) return;
-    failed.delete(url);
+    failed$1.delete(url);
     const id2 = avatarIdentity(url);
     loaded.delete(id2);
     loaded.set(id2, url);
@@ -72664,16 +72900,16 @@ ${messageId}`;
   };
   const markAvatarFailed = (url) => {
     if (!url || url.startsWith("blob:") || url.startsWith("data:")) return;
-    failed.set(url, Date.now());
-    trim(failed);
+    failed$1.set(url, Date.now());
+    trim(failed$1);
     const id2 = avatarIdentity(url);
     if (loaded.get(id2) === url) loaded.delete(id2);
   };
   const hasAvatarFailed = (url) => {
-    const at2 = failed.get(url);
+    const at2 = failed$1.get(url);
     if (at2 === void 0) return false;
     if (Date.now() - at2 > FAILED_TTL_MS$1) {
-      failed.delete(url);
+      failed$1.delete(url);
       return false;
     }
     return true;
@@ -81714,7 +81950,7 @@ ${messageId}`;
       document.addEventListener("mousedown", handleClickOutside);
       return () => document.removeEventListener("mousedown", handleClickOutside);
     }, [isOpen]);
-    const entries = reactExports.useMemo(() => {
+    const entries2 = reactExports.useMemo(() => {
       return onlineUsernames.map((username) => {
         const localPart2 = username.split("@")[0];
         const member = (members || []).find(
@@ -81742,7 +81978,7 @@ ${messageId}`;
           children: t2("presence.onlineCount", { count: onlineUsernames.length })
         }
       ),
-      isOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(Popover, { onClick: (e2) => e2.stopPropagation(), children: entries.map((entry) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Row$6, { children: [
+      isOpen && /* @__PURE__ */ jsxRuntimeExports.jsx(Popover, { onClick: (e2) => e2.stopPropagation(), children: entries2.map((entry) => /* @__PURE__ */ jsxRuntimeExports.jsxs(Row$6, { children: [
         /* @__PURE__ */ jsxRuntimeExports.jsx(Dot, {}),
         /* @__PURE__ */ jsxRuntimeExports.jsx(Name$3, { children: entry.name })
       ] }, entry.username)) })
@@ -82253,7 +82489,7 @@ ${messageId}`;
   const MIN_QUERY_LENGTH = 2;
   const DEBOUNCE_MS = 300;
   const initial = { status: "idle", items: [], total: 0, nextOffset: 0 };
-  const keyOf = hitKey;
+  const keyOf$1 = hitKey;
   const reducer = (state2, action) => {
     switch (action.type) {
       case "reset":
@@ -82263,8 +82499,8 @@ ${messageId}`;
       case "startMore":
         return { ...state2, status: "loadingMore" };
       case "page": {
-        const seen = new Set(action.append ? state2.items.map(keyOf) : []);
-        const fresh = action.items.filter((hit) => !seen.has(keyOf(hit)));
+        const seen = new Set(action.append ? state2.items.map(keyOf$1) : []);
+        const fresh = action.items.filter((hit) => !seen.has(keyOf$1(hit)));
         return {
           status: "done",
           total: action.total,
@@ -84332,7 +84568,8 @@ ${messageId}`;
         mode: result.mode,
         group: result.group,
         livekitUrl: result.livekitUrl,
-        iceServers: result.iceServers
+        iceServers: result.iceServers,
+        ringExpiresAt: result.expiresAt
       })
     );
   }
@@ -86220,7 +86457,7 @@ ${messageId}`;
         const rawResults = files.map(() => void 0);
         const sealedKeys = files.map(() => void 0);
         let delivered = false;
-        let running = false;
+        let running2 = false;
         if (!config?.disableSentLogic) {
           dispatch(
             addRoomMessage({
@@ -86420,8 +86657,8 @@ ${messageId}`;
           });
         };
         const run = async (indices) => {
-          if (delivered || running) return false;
-          running = true;
+          if (delivered || running2) return false;
+          running2 = true;
           markMessageSending(activeRoomJID2, true);
           publish({ pending: true, failed: false });
           try {
@@ -86471,7 +86708,7 @@ ${messageId}`;
             });
             return false;
           } finally {
-            running = false;
+            running2 = false;
             markMessageSending(activeRoomJID2, false);
           }
         };
@@ -87812,7 +88049,7 @@ ${messageId}`;
   font-weight: 400;
   color: var(--ethora-color-text-secondary, #555555);
 `;
-  const Notice$1 = gt.div`
+  const Notice$2 = gt.div`
   display: inline-flex;
   align-items: center;
   gap: 6px;
@@ -87827,7 +88064,7 @@ ${messageId}`;
 `;
   const RemovedByModerators = () => {
     const t2 = useT();
-    return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice$1, { "data-testid": "media-removed", role: "note", children: [
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(Notice$2, { "data-testid": "media-removed", role: "note", children: [
       /* @__PURE__ */ jsxRuntimeExports.jsx(ShieldIcon, { size: 14 }),
       /* @__PURE__ */ jsxRuntimeExports.jsx("span", { children: t2("ts.media.removed") })
     ] });
@@ -88066,12 +88303,12 @@ ${messageId}`;
   };
   const galleryFromFiles = (files) => {
     if (!Array.isArray(files)) return [];
-    const entries = [];
+    const entries2 = [];
     files.forEach((file, slot) => {
       if (!file?.fileURL) return;
       const kind = getFileKind(file.mimetype, file.fileName);
       if (kind !== "image" && kind !== "video") return;
-      entries.push({
+      entries2.push({
         kind,
         key: `album:${slot}`,
         fileName: file.fileName,
@@ -88084,7 +88321,7 @@ ${messageId}`;
         ...file.sensitive ? { sensitive: true } : {}
       });
     });
-    return entries;
+    return entries2;
   };
   const isVisualKind = (kind) => kind === "image" || kind === "video";
   const attachmentKind = (attachment) => getFileKind(attachment.mimetype, getAttachmentName(attachment));
@@ -89593,8 +89830,8 @@ ${messageId}`;
       if (!element2) return void 0;
       if (inView && once) return void 0;
       const observer = new IntersectionObserver(
-        (entries) => {
-          const isIntersecting = entries.some((entry) => entry.isIntersecting);
+        (entries2) => {
+          const isIntersecting = entries2.some((entry) => entry.isIntersecting);
           if (isIntersecting) {
             setInView(true);
             if (once) observer.disconnect();
@@ -91681,13 +91918,13 @@ ${messageId}`;
       });
       return result;
     }, [reaction]);
-    const entries = reaction ? Object.entries(reactionDetails) : [];
-    useReactionHang(rowRef, onHangChange, entries.length > 0);
+    const entries2 = reaction ? Object.entries(reactionDetails) : [];
+    useReactionHang(rowRef, onHangChange, entries2.length > 0);
     if (!reaction) return null;
-    if (entries.length === 0) return null;
-    const overflowing = entries.length > MAX_VISIBLE_REACTIONS && !expanded;
-    const visible = overflowing ? entries.slice(0, MAX_VISIBLE_REACTIONS) : entries;
-    const hiddenCount = entries.length - MAX_VISIBLE_REACTIONS;
+    if (entries2.length === 0) return null;
+    const overflowing = entries2.length > MAX_VISIBLE_REACTIONS && !expanded;
+    const visible = overflowing ? entries2.slice(0, MAX_VISIBLE_REACTIONS) : entries2;
+    const hiddenCount = entries2.length - MAX_VISIBLE_REACTIONS;
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(ReactionContainer, { ref: rowRef, className: "reaction-row", children: [
       visible.map(([emoji, details]) => {
         const glyph = memoEmoji(emoji);
@@ -91726,6 +91963,19 @@ ${messageId}`;
   width: 100%;
   background-color: ${(props) => props.$isUser ? props.$configColorUser || "var(--ethora-color-primary, #0052CD)" : props.$configColor || "var(--ethora-color-primary, #0052CD)"};
 `;
+  const showsMachineTranslationNotice = (config) => config?.translates?.showMachineTranslationNotice !== false;
+  const Notice$1 = gt.div`
+  margin-top: 4px;
+  font-size: var(--ethora-font-size-xs, 12px);
+  line-height: 1.35;
+  font-style: italic;
+  color: currentColor;
+  opacity: 0.6;
+`;
+  const MachineTranslationNotice = () => {
+    const t2 = useT();
+    return /* @__PURE__ */ jsxRuntimeExports.jsx(Notice$1, { className: "message-machine-translation-notice", "data-testid": "machine-translation-notice", children: t2("translation.machineNotice") });
+  };
   const toBaseLanguage = (locale) => String(locale || "").split("-")[0].toLowerCase();
   const TRANSLATION_PENDING_MAX_AGE_MS = 3 * 6e4;
   const sentAtMs = (message) => {
@@ -91854,6 +92104,105 @@ ${messageId}`;
     missingEndpoints.add(endpoint);
     return void 0;
   };
+  const MAX_CONCURRENT = 4;
+  let unsupported = false;
+  const entries = /* @__PURE__ */ new Map();
+  const failed = /* @__PURE__ */ new Set();
+  let running = 0;
+  const queue = [];
+  const keyOf = (roomJID, archiveId2, lang) => `${roomJID}|${archiveId2}|${lang}`;
+  const isArchiveId = (id2) => typeof id2 === "string" && /^\d+$/.test(id2);
+  const isOnDemandAvailable = () => !unsupported;
+  const canRequestOnDemand = (roomJID, archiveId2, readerLocale) => {
+    if (unsupported || !roomJID || !isArchiveId(archiveId2) || !readerLocale) {
+      return false;
+    }
+    const key = keyOf(roomJID, archiveId2, toBaseLanguage(readerLocale));
+    return !failed.has(key) && !entries.has(key);
+  };
+  const pump = () => {
+    while (running < MAX_CONCURRENT && queue.length) {
+      const next2 = queue.shift();
+      if (next2.cancelled) continue;
+      running += 1;
+      next2.start();
+    }
+  };
+  const done = () => {
+    running -= 1;
+    pump();
+  };
+  const hold = (entry, signal) => {
+    if (!signal) {
+      entry.pinned = true;
+      return;
+    }
+    entry.holders += 1;
+    const giveUp = () => {
+      entry.holders -= 1;
+      if (entry.holders <= 0 && !entry.pinned && entry.waiting) entry.cancel();
+    };
+    if (signal.aborted) giveUp();
+    else signal.addEventListener("abort", giveUp, { once: true });
+  };
+  const requestOnDemandTranslation = ({
+    roomJID,
+    archiveId: archiveId2,
+    readerLocale,
+    force = false,
+    signal
+  }, requester, hooks = {}) => {
+    const lang = toBaseLanguage(readerLocale);
+    if (unsupported) return Promise.resolve({ status: "unsupported" });
+    if (!isArchiveId(archiveId2) || !lang) {
+      return Promise.resolve({ status: "failed", condition: "bad-request" });
+    }
+    const key = keyOf(roomJID, archiveId2, lang);
+    const existing = entries.get(key);
+    if (existing) {
+      hold(existing, signal);
+      return existing.promise;
+    }
+    if (failed.has(key) && !force) {
+      return Promise.resolve({ status: "failed", condition: "failed-before" });
+    }
+    if (signal?.aborted) return Promise.resolve({ status: "cancelled" });
+    failed.delete(key);
+    let settle2;
+    const outcome = new Promise((resolve2) => settle2 = resolve2);
+    const slot = { start: () => {
+    }, cancelled: false };
+    const entry = {
+      promise: outcome.then((result) => {
+        entries.delete(key);
+        if (result.status === "unsupported") unsupported = true;
+        if (result.status === "failed") failed.add(key);
+        hooks.onSettle?.(result.status === "done" ? result.translations : void 0);
+        return result;
+      }),
+      holders: 0,
+      pinned: false,
+      waiting: true,
+      cancel: () => {
+        slot.cancelled = true;
+        entry.waiting = false;
+        settle2({ status: "cancelled" });
+      }
+    };
+    slot.start = () => {
+      entry.waiting = false;
+      const run = unsupported ? Promise.resolve({ status: "unsupported" }) : Promise.resolve().then(() => requester(roomJID, archiveId2, lang)).catch(
+        () => ({ status: "failed", condition: "error" })
+      );
+      run.then(settle2).finally(done);
+    };
+    entries.set(key, entry);
+    hold(entry, signal);
+    hooks.onStart?.();
+    queue.push(slot);
+    pump();
+    return entry.promise;
+  };
   const TranslateLink = gt.span`
   display: inline-block;
   margin-top: 4px;
@@ -91874,13 +92223,13 @@ ${messageId}`;
   const MessageTranslate = ({
     message,
     isUser,
-    config
+    config,
+    requestTranslation: requestTranslation2
   }) => {
     const t2 = useT();
     const dispatch = useAppDispatch();
     const [phase, setPhase] = reactExports.useState("idle");
     const [translated, setTranslated] = reactExports.useState(null);
-    const [showOriginal, setShowOriginal] = reactExports.useState(false);
     const translates = config?.translates;
     const originalText = String(message?.body || "");
     const sourceLocale = message?.langSource;
@@ -91890,12 +92239,13 @@ ${messageId}`;
     useRerenderAt(resolved.pendingUntil);
     const hasHostTranslate = typeof translates?.onTranslate === "function";
     const hasExplicitEndpoint = !!translates?.endpoint;
+    const canAskServer = !!requestTranslation2 && !!message?.roomJid && /^\d+$/.test(String(message?.id ?? "")) && isOnDemandAvailable();
     const shouldShow = (() => {
       if (typeof translates?.showTranslateForMessage === "function") {
         return translates.showTranslateForMessage(message);
       }
       if (!resolved.needsTranslation) return false;
-      return resolved.hasTranslation || resolved.isPending || hasHostTranslate || hasExplicitEndpoint;
+      return resolved.hasTranslation || resolved.isPending || hasHostTranslate || canAskServer || hasExplicitEndpoint;
     })();
     const runTranslate = reactExports.useCallback(async () => {
       if (!originalText.trim()) return;
@@ -91914,6 +92264,23 @@ ${messageId}`;
           if (!result && attached.isPending) {
             setPhase("awaiting");
             return;
+          }
+          if (!result && requestTranslation2 && message?.roomJid && isOnDemandAvailable()) {
+            const roomJID = message.roomJid;
+            const archiveId2 = String(message.id ?? "");
+            const answer = await requestOnDemandTranslation(
+              { roomJID, archiveId: archiveId2, readerLocale: targetLocale, force: true },
+              requestTranslation2,
+              {
+                onSettle: (translations) => translations && dispatch(
+                  applyTranslationUpdate({ roomJID, ids: [archiveId2], translations })
+                )
+              }
+            );
+            if (answer.status === "done") {
+              const entry = answer.translations[targetLocale] || answer.translations[toBaseLanguage(targetLocale)];
+              result = entry?.translatedText;
+            }
           }
           if (!result && translates?.endpoint) {
             const entry = await fetchTranslation(
@@ -91944,7 +92311,7 @@ ${messageId}`;
       } catch {
         setPhase("error");
       }
-    }, [originalText, translates, sourceLocale, targetLocale, message, dispatch]);
+    }, [originalText, translates, sourceLocale, targetLocale, message, dispatch, requestTranslation2]);
     reactExports.useEffect(() => {
       if (phase !== "awaiting") return;
       if (resolved.hasTranslation) {
@@ -91955,8 +92322,15 @@ ${messageId}`;
       }
     }, [phase, resolved.hasTranslation, resolved.isPending, resolved.displayText]);
     if (!shouldShow) return null;
+    const reveal = () => {
+      if (translated && (hasHostTranslate || !resolved.hasTranslation)) {
+        setPhase("done");
+        return;
+      }
+      runTranslate();
+    };
     if (phase === "idle") {
-      return /* @__PURE__ */ jsxRuntimeExports.jsx(TranslateLink, { $color: linkColor, onClick: runTranslate, children: t2("action.translate") });
+      return /* @__PURE__ */ jsxRuntimeExports.jsx(TranslateLink, { $color: linkColor, onClick: reveal, children: t2("action.translate") });
     }
     if (phase === "loading" || phase === "awaiting") {
       return /* @__PURE__ */ jsxRuntimeExports.jsx(TranslateLink, { $color: linkColor, as: "span", children: t2("translation.translating") });
@@ -91973,16 +92347,47 @@ ${messageId}`;
           $configColor: config?.colors?.primary
         }
       ),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(CustomMessageText, { children: showOriginal ? originalText : translated }),
-      /* @__PURE__ */ jsxRuntimeExports.jsx(
-        TranslateLink,
-        {
-          $color: linkColor,
-          onClick: () => setShowOriginal((v2) => !v2),
-          children: showOriginal ? t2("action.translate") : t2("action.showOriginal")
-        }
-      )
+      /* @__PURE__ */ jsxRuntimeExports.jsx(CustomMessageText, { children: translated }),
+      showsMachineTranslationNotice(config) && /* @__PURE__ */ jsxRuntimeExports.jsx(MachineTranslationNotice, {}),
+      /* @__PURE__ */ jsxRuntimeExports.jsx(TranslateLink, { $color: linkColor, onClick: () => setPhase("idle"), children: t2("action.showOriginal") })
     ] });
+  };
+  const ON_DEMAND_DWELL_MS = 700;
+  const useOnDemandTranslation = (message, readerLocale, enabled2, requester) => {
+    const dispatch = useAppDispatch();
+    const { ref, inView } = useInView({ rootMargin: "0px", once: false });
+    const { needsTranslation, hasTranslation } = resolveMessageTranslation(
+      message,
+      readerLocale
+    );
+    const archiveId2 = String(message.id ?? "");
+    const roomJID = message.roomJid;
+    const wanted = enabled2 && !!requester && !!roomJID && !!readerLocale && needsTranslation && !hasTranslation;
+    const pendingRef = reactExports.useRef(message.translationPending);
+    pendingRef.current = message.translationPending;
+    reactExports.useEffect(() => {
+      if (!wanted || !inView || !requester || !roomJID || !readerLocale) return void 0;
+      const controller = new AbortController();
+      const timer = setTimeout(() => {
+        if (pendingRef.current) return;
+        if (!canRequestOnDemand(roomJID, archiveId2, readerLocale)) return;
+        void requestOnDemandTranslation(
+          { roomJID, archiveId: archiveId2, readerLocale, signal: controller.signal },
+          requester,
+          {
+            onStart: () => dispatch(
+              markTranslationRequested({ roomJID, messageId: archiveId2, since: Date.now() })
+            ),
+            onSettle: (translations) => dispatch(applyTranslationUpdate({ roomJID, ids: [archiveId2], translations }))
+          }
+        );
+      }, ON_DEMAND_DWELL_MS);
+      return () => {
+        clearTimeout(timer);
+        controller.abort();
+      };
+    }, [wanted, inView, requester, roomJID, archiveId2, readerLocale, dispatch]);
+    return ref;
   };
   const QR_CHAT_STORAGE_KEY = localStorageConstants.ETHORA_QR_CHAT_ID;
   const CHAT_ID_PARAMS = ["qrChatId", "chatId"];
@@ -92700,6 +93105,12 @@ ${messageId}`;
       isAutoTranslate
     );
     useRerenderAt(translationDisplay.pendingUntil);
+    const onDemandRef = useOnDemandTranslation(
+      message,
+      readerLocale,
+      isAutoTranslate && !isUser,
+      client2?.requestTranslationStanza
+    );
     const senderUserId = message.user?.id ?? "";
     const senderLocal = senderUserId.split("@")[0];
     const senderEntry = useSelector(
@@ -93041,7 +93452,9 @@ ${messageId}`;
           originalMessageId: message.id,
           body: message.body,
           roomJid: message.roomJid,
-          isReply: typeof message.isReply === "boolean" ? message.isReply : !!message.isReply,
+          // isReply arrives as the string 'false' from stanzas; !!'false' is
+          // true and turned every retry into a hidden thread reply.
+          isReply: message.isReply === true || message.isReply === "true",
           showInChannel: message.showInChannel,
           mainMessage: message.mainMessage
         },
@@ -93258,35 +93671,46 @@ ${messageId}`;
                             ) : translationDisplay.displayText;
                             const displayText = isUser ? filteredText : stripBotMarkup(filteredText);
                             const mentionsForDisplay = displayText === message.body ? message.mentions : void 0;
-                            const body = /* @__PURE__ */ jsxRuntimeExports.jsxs("div", { className: "message-body", style: { minWidth: 0 }, children: [
-                              parseMessageBody({
-                                text: displayText,
-                                mentions: mentionsForDisplay,
-                                onMentionClick: handleMentionClick
-                              }),
-                              translationDisplay.isPending && !isUser && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                                "div",
-                                {
-                                  className: "message-translating",
-                                  "data-testid": "message-translating",
-                                  style: {
-                                    fontSize: 12,
-                                    fontStyle: "italic",
-                                    opacity: 0.6,
-                                    marginTop: 4
-                                  },
-                                  children: t2("translation.translating")
-                                }
-                              )
-                            ] });
+                            const body = /* @__PURE__ */ jsxRuntimeExports.jsxs(
+                              "div",
+                              {
+                                className: "message-body",
+                                style: { minWidth: 0 },
+                                ref: onDemandRef,
+                                children: [
+                                  parseMessageBody({
+                                    text: displayText,
+                                    mentions: mentionsForDisplay,
+                                    onMentionClick: handleMentionClick
+                                  }),
+                                  translationDisplay.isPending && !isUser && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                                    "div",
+                                    {
+                                      className: "message-translating",
+                                      "data-testid": "message-translating",
+                                      style: {
+                                        fontSize: 12,
+                                        fontStyle: "italic",
+                                        opacity: 0.6,
+                                        marginTop: 4
+                                      },
+                                      children: t2("translation.translating")
+                                    }
+                                  )
+                                ]
+                              }
+                            );
                             if (!translationDisplay.hasTranslation) return body;
-                            return /* @__PURE__ */ jsxRuntimeExports.jsx(
+                            return /* @__PURE__ */ jsxRuntimeExports.jsxs(
                               TranslatedMessageBody,
                               {
                                 isUser,
                                 originalText: isUser ? translationDisplay.originalText : stripBotMarkup(translationDisplay.originalText),
                                 accentColor: config?.colors?.primary,
-                                children: body
+                                children: [
+                                  body,
+                                  !isUser && showsMachineTranslationNotice(config) && /* @__PURE__ */ jsxRuntimeExports.jsx(MachineTranslationNotice, {})
+                                ]
                               }
                             );
                           })(),
@@ -93310,7 +93734,8 @@ ${messageId}`;
                     {
                       message,
                       config,
-                      isUser
+                      isUser,
+                      requestTranslation: client2?.requestTranslationStanza
                     }
                   ),
                   !timeInline && timeNode,
@@ -93735,15 +94160,15 @@ ${messageId}`;
         }
         return true;
       };
-      let done = false;
+      let done2 = false;
       const focusFirst = () => {
-        if (done) return true;
+        if (done2) return true;
         if (focusTokenRef.current !== myToken) return true;
         const candidates = container.querySelectorAll(FOCUSABLE_SELECTOR);
         const preferred = container.querySelector("[data-autofocus]");
         const first = preferred && isVisible(preferred) ? preferred : Array.from(candidates).find(isVisible);
         if (!first) return false;
-        done = true;
+        done2 = true;
         if (focusTokenRef.current === myToken && isVisible(first)) {
           first.focus();
         }
@@ -95304,9 +95729,31 @@ ${messageId}`;
   ${reducedMotion}
 `;
   const ConnectionBanner = ({
-    message = "Connection lost. Retrying..."
+    message = "Connection lost. Retrying...",
+    isGivenUp,
+    givenUpMessage = "Connection lost.",
+    onRetry
   }) => {
-    return /* @__PURE__ */ jsxRuntimeExports.jsx(BannerContainer, { children: message });
+    const [gaveUp, setGaveUp] = reactExports.useState(false);
+    reactExports.useEffect(() => {
+      if (!isGivenUp) return;
+      const id2 = setInterval(() => setGaveUp(isGivenUp()), 1e3);
+      return () => clearInterval(id2);
+    }, [isGivenUp]);
+    if (!gaveUp) return /* @__PURE__ */ jsxRuntimeExports.jsx(BannerContainer, { children: message });
+    return /* @__PURE__ */ jsxRuntimeExports.jsxs(BannerContainer, { children: [
+      givenUpMessage,
+      " ",
+      /* @__PURE__ */ jsxRuntimeExports.jsx(
+        "button",
+        {
+          type: "button",
+          onClick: onRetry,
+          style: { font: "inherit", cursor: "pointer" },
+          children: "Retry"
+        }
+      )
+    ] });
   };
   const useExclusiveRightPane = ({
     threadOpen,
@@ -95924,7 +96371,6 @@ ${messageId}`;
     const [isSmallScreen, setIsSmallScreen] = reactExports.useState(
       () => typeof window !== "undefined" && window.innerWidth < 768
     );
-    const [isRouteActive, setIsRouteActive] = reactExports.useState(true);
     const conferenceServer = config?.xmppSettings?.conference;
     const dispatch = useDispatch();
     reactExports.useEffect(() => {
@@ -96048,21 +96494,21 @@ ${messageId}`;
     const isRoomsRetryLoaderVisible = Boolean(
       config?.enableRoomsRetry?.enabled && isRetrying && isRetrying !== "norooms"
     );
-    const isStartupLoaderVisible = !showModal && !isConnectingLoaderVisible && !isRoomsRetryLoaderVisible && user.xmppPassword !== "" && user.xmppUsername !== "" && isRouteActive && !showShell;
+    const isStartupLoaderVisible = !showModal && !isConnectingLoaderVisible && !isRoomsRetryLoaderVisible && user.xmppPassword !== "" && user.xmppUsername !== "" && !showShell;
     useLoaderDebug("chat-wrapper-connecting-loader", isConnectingLoaderVisible);
     useLoaderDebug("chat-wrapper-retry-loader", isRoomsRetryLoaderVisible);
     useLoaderDebug("chat-wrapper-startup-loader", isStartupLoaderVisible);
+    const isSingleRoom = Boolean(config?.disableRooms);
     reactExports.useEffect(() => {
-      if (typeof window === "undefined") return;
-      const mountPathname = window.location.pathname;
+      if (typeof window === "undefined" || isSingleRoom) return;
+      let lastPathname = window.location.pathname;
       const syncRouteState = () => {
-        const stillOnMountRoute = window.location.pathname === mountPathname;
-        setIsRouteActive(stillOnMountRoute);
-        if (!stillOnMountRoute && activeRoomJID) {
+        if (window.location.pathname === lastPathname) return;
+        lastPathname = window.location.pathname;
+        if (activeRoomJID) {
           dispatch(setCurrentRoom({ roomJID: null }));
         }
       };
-      syncRouteState();
       const interval = window.setInterval(syncRouteState, 250);
       window.addEventListener("popstate", syncRouteState);
       window.addEventListener("hashchange", syncRouteState);
@@ -96071,7 +96517,7 @@ ${messageId}`;
         window.removeEventListener("popstate", syncRouteState);
         window.removeEventListener("hashchange", syncRouteState);
       };
-    }, [activeRoomJID, dispatch]);
+    }, [activeRoomJID, dispatch, isSingleRoom]);
     if (showModal) {
       return /* @__PURE__ */ jsxRuntimeExports.jsx(
         ErrorFallback,
@@ -96142,91 +96588,98 @@ ${messageId}`;
       }
       return /* @__PURE__ */ jsxRuntimeExports.jsx(LoginForm, { config });
     }
-    if (!isRouteActive) {
-      return null;
-    }
     if (config?.fallbackScreens?.noRoom != null && inited && !isRoomsLoading && !hasRooms) {
       return /* @__PURE__ */ jsxRuntimeExports.jsx(ChatWrapperBox, { style: { ...MainComponentStyles }, children: /* @__PURE__ */ jsxRuntimeExports.jsx(FallbackScreen, { content: config.fallbackScreens.noRoom }) });
     }
     return /* @__PURE__ */ jsxRuntimeExports.jsxs(jsxRuntimeExports.Fragment, { children: [
-      showShell ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+      showShell ? /* @__PURE__ */ jsxRuntimeExports.jsxs(
         ChatWrapperBox,
         {
           style: {
             ...MainComponentStyles
           },
-          children: /* @__PURE__ */ jsxRuntimeExports.jsxs(
-            ChatWrapperInnerBox,
-            {
-              style: {
-                ...MainComponentStyles
-              },
-              children: [
-                !config?.disableRooms && rooms && (isSmallScreen ? !isChatVisible && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  RoomList,
-                  {
-                    chats: roomsList,
-                    onRoomClick: handleChangeChat,
-                    isSmallScreen
-                  }
-                ) : !hideRoomListForPanel && /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  RoomList,
-                  {
-                    chats: roomsList,
-                    onRoomClick: handleChangeChat
-                  }
-                )),
-                isSmallScreen ? isChatVisible ? activeMessage?.activeMessage ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  ThreadWrapper,
-                  {
-                    activeMessage,
-                    user,
-                    customMessageComponent: resolvedMessageComponent
-                  }
-                ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  ChatRoom,
-                  {
-                    CustomMessageComponent: resolvedMessageComponent,
-                    handleBackClick: handleItemClick
-                  }
-                ) : config?.disableRooms ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  ChatRoom,
-                  {
-                    CustomMessageComponent: resolvedMessageComponent,
-                    handleBackClick: handleItemClick
-                  }
-                ) : null : activeMessage?.activeMessage ? /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  ThreadWrapper,
-                  {
-                    activeMessage,
-                    user,
-                    customMessageComponent: resolvedMessageComponent
-                  }
-                ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChatRoom, { CustomMessageComponent: resolvedMessageComponent }),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  SidePanel,
-                  {
-                    modal: activeModal,
-                    setOpenModal: (value) => dispatch(setActiveModal(value))
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  Modal,
-                  {
-                    modal: activeModal,
-                    setOpenModal: (value) => dispatch(setActiveModal(value))
-                  }
-                ),
-                /* @__PURE__ */ jsxRuntimeExports.jsx(
-                  ScheduledCallLayer,
-                  {
-                    scheduledCallSlug,
-                    onRevealRoom: () => setIsChatVisible(true)
-                  }
-                )
-              ]
-            }
-          )
+          children: [
+            isConnectionLost && /* @__PURE__ */ jsxRuntimeExports.jsx(
+              ConnectionBanner,
+              {
+                message: "Connection lost. Reconnecting...",
+                isGivenUp: () => !!client2?.reconnectGaveUp,
+                onRetry: () => client2?.retryNow()
+              }
+            ),
+            /* @__PURE__ */ jsxRuntimeExports.jsxs(
+              ChatWrapperInnerBox,
+              {
+                style: {
+                  ...MainComponentStyles
+                },
+                children: [
+                  !config?.disableRooms && rooms && (isSmallScreen ? !isChatVisible && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    RoomList,
+                    {
+                      chats: roomsList,
+                      onRoomClick: handleChangeChat,
+                      isSmallScreen
+                    }
+                  ) : !hideRoomListForPanel && /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    RoomList,
+                    {
+                      chats: roomsList,
+                      onRoomClick: handleChangeChat
+                    }
+                  )),
+                  isSmallScreen ? isChatVisible ? activeMessage?.activeMessage ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    ThreadWrapper,
+                    {
+                      activeMessage,
+                      user,
+                      customMessageComponent: resolvedMessageComponent
+                    }
+                  ) : /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    ChatRoom,
+                    {
+                      CustomMessageComponent: resolvedMessageComponent,
+                      handleBackClick: handleItemClick
+                    }
+                  ) : config?.disableRooms ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    ChatRoom,
+                    {
+                      CustomMessageComponent: resolvedMessageComponent,
+                      handleBackClick: handleItemClick
+                    }
+                  ) : null : activeMessage?.activeMessage ? /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    ThreadWrapper,
+                    {
+                      activeMessage,
+                      user,
+                      customMessageComponent: resolvedMessageComponent
+                    }
+                  ) : /* @__PURE__ */ jsxRuntimeExports.jsx(ChatRoom, { CustomMessageComponent: resolvedMessageComponent }),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    SidePanel,
+                    {
+                      modal: activeModal,
+                      setOpenModal: (value) => dispatch(setActiveModal(value))
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    Modal,
+                    {
+                      modal: activeModal,
+                      setOpenModal: (value) => dispatch(setActiveModal(value))
+                    }
+                  ),
+                  /* @__PURE__ */ jsxRuntimeExports.jsx(
+                    ScheduledCallLayer,
+                    {
+                      scheduledCallSlug,
+                      onRevealRoom: () => setIsChatVisible(true)
+                    }
+                  )
+                ]
+              }
+            )
+          ]
         }
       ) : /* @__PURE__ */ jsxRuntimeExports.jsxs(
         StyledLoaderWrapper,
@@ -107379,11 +107832,11 @@ ${CHROME_KEYFRAMES}
           }
           if (json && "toJSON" in value)
             return pair(value.toJSON());
-          const entries = [];
-          const index2 = as([TYPE, entries], value);
+          const entries2 = [];
+          const index2 = as([TYPE, entries2], value);
           for (const key of keys(value)) {
             if (strict || !shouldSkip(typeOf(value[key])))
-              entries.push([pair(key), pair(value[key])]);
+              entries2.push([pair(key), pair(value[key])]);
           }
           return index2;
         }
@@ -107394,20 +107847,20 @@ ${CHROME_KEYFRAMES}
           return as([TYPE, { source, flags }], value);
         }
         case MAP: {
-          const entries = [];
-          const index2 = as([TYPE, entries], value);
+          const entries2 = [];
+          const index2 = as([TYPE, entries2], value);
           for (const [key, entry] of value) {
             if (strict || !(shouldSkip(typeOf(key)) || shouldSkip(typeOf(entry))))
-              entries.push([pair(key), pair(entry)]);
+              entries2.push([pair(key), pair(entry)]);
           }
           return index2;
         }
         case SET: {
-          const entries = [];
-          const index2 = as([TYPE, entries], value);
+          const entries2 = [];
+          const index2 = as([TYPE, entries2], value);
           for (const entry of value) {
             if (strict || !shouldSkip(typeOf(entry)))
-              entries.push(pair(entry));
+              entries2.push(pair(entry));
           }
           return index2;
         }
@@ -108048,7 +108501,7 @@ ${CHROME_KEYFRAMES}
       const fnExpectsCallback = middleware2.length > parameters.length;
       let result;
       if (fnExpectsCallback) {
-        parameters.push(done);
+        parameters.push(done2);
       }
       try {
         result = middleware2.apply(this, parameters);
@@ -108060,26 +108513,26 @@ ${CHROME_KEYFRAMES}
         if (fnExpectsCallback && called) {
           throw exception;
         }
-        return done(exception);
+        return done2(exception);
       }
       if (!fnExpectsCallback) {
         if (result && result.then && typeof result.then === "function") {
-          result.then(then, done);
+          result.then(then, done2);
         } else if (result instanceof Error) {
-          done(result);
+          done2(result);
         } else {
           then(result);
         }
       }
     }
-    function done(error2, ...output) {
+    function done2(error2, ...output) {
       if (!called) {
         called = true;
         callback(error2, ...output);
       }
     }
     function then(value) {
-      done(null, value);
+      done2(null, value);
     }
   }
   const minpath = { basename, dirname, extname, join, sep: "/" };
@@ -109047,12 +109500,12 @@ ${CHROME_KEYFRAMES}
      *
      *   [rehype-react]: https://github.com/rehypejs/rehype-react
      */
-    process(file, done) {
+    process(file, done2) {
       const self2 = this;
       this.freeze();
       assertParser("process", this.parser || this.Parser);
       assertCompiler("process", this.compiler || this.Compiler);
-      return done ? executor(void 0, done) : new Promise(executor);
+      return done2 ? executor(void 0, done2) : new Promise(executor);
       function executor(resolve2, reject) {
         const realFile = vfile(file);
         const parseTree = (
@@ -109087,7 +109540,7 @@ ${CHROME_KEYFRAMES}
           } else if (resolve2) {
             resolve2(file2);
           } else {
-            done(void 0, file2);
+            done2(void 0, file2);
           }
         }
       }
@@ -109176,15 +109629,15 @@ ${CHROME_KEYFRAMES}
      *   Otherwise, a promise rejected with a fatal error or resolved with the
      *   transformed tree.
      */
-    run(tree, file, done) {
+    run(tree, file, done2) {
       assertNode(tree);
       this.freeze();
       const transformers = this.transformers;
-      if (!done && typeof file === "function") {
-        done = file;
+      if (!done2 && typeof file === "function") {
+        done2 = file;
         file = void 0;
       }
-      return done ? executor(void 0, done) : new Promise(executor);
+      return done2 ? executor(void 0, done2) : new Promise(executor);
       function executor(resolve2, reject) {
         const realFile = vfile(file);
         transformers.run(tree, realFile, realDone);
@@ -109198,7 +109651,7 @@ ${CHROME_KEYFRAMES}
           } else if (resolve2) {
             resolve2(resultingTree);
           } else {
-            done(void 0, resultingTree, file2);
+            done2(void 0, resultingTree, file2);
           }
         }
       }
@@ -120188,8 +120641,8 @@ ${CHROME_KEYFRAMES}
       }
       const visible = /* @__PURE__ */ new Set();
       const observer = new IntersectionObserver(
-        (entries) => {
-          entries.forEach((entry) => {
+        (entries2) => {
+          entries2.forEach((entry) => {
             const page = Number(entry.target.dataset.pdfPage);
             if (!Number.isFinite(page)) return;
             if (entry.isIntersecting) {
